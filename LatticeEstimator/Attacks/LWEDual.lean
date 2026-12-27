@@ -8,7 +8,7 @@ public import LatticeEstimator.Prob
 # LWE Dual & Guessing Attacks (`estimator/lwe_dual.py`, `estimator/lwe_guess.py`)
 
 Faithful Lean + Mathlib port of `malb/lattice-estimator`'s `lwe_dual.py` and `lwe_guess.py`:
-- `Distinguisher`, `ExhaustiveSearch`, `MITM` (`mitm_analytical` and `mitm_numerical`)
+- `Distinguisher`, `ExhaustiveSearch` (in `lwe_guess.py`)
 - `DualHybrid` (`dual_reduce`, `fft_solver`, `dual` = `DualHybrid` with `distinguish`, `dual_hybrid`)
 - `MATZOV` (`T_fftf`, `T_tablef`, `Hf`, `Nf`, `cost` — Theorem 7.6 of [MATZOV22]!)
 - Exact mathematical security threshold predicates for `LWE.dual` and `LWE.dual_hybrid` (`MATZOV`)!
@@ -64,13 +64,15 @@ noncomputable def dualReduceParams (deltaVal : ℝ) (params : LWEParameters)
     | .sparseBinomial _ _ _ => (p.Xs.splitBalanced zeta h1).2
     | _ => p.Xs.resize (p.n - zeta)
   let redN := p.n - zeta
-  let c : ℝ := redXs.stddev * (p.q : ℝ) / p.Xe.stddev
-  let mOpt : ℕ := max 1 (Int.toNat ⌈Real.sqrt ((redN : ℝ) * Real.log c / Real.log deltaVal)⌉ - redN)
-  let m' : ℕ := match p.m with | none => mOpt | some mv => min mv mOpt
-  let d : ℕ := m' + redN
-  let rho' : ℝ := rho / (2 : ℝ) ^ ((t : ℝ) / (d : ℝ))
-  let sigma' : ℝ := rho' * redXs.stddev * deltaVal ^ d / c ^ ((m' : ℝ) / (d : ℝ))
-  (p.q * sigma', m', d)
+  if redXs.stddev = 0 then (p.Xe.stddev, 1, 1 + redN)
+  else
+    let c : ℝ := redXs.stddev * (p.q : ℝ) / p.Xe.stddev
+    let mOpt : ℕ := max 1 (Int.toNat ⌈Real.sqrt ((redN : ℝ) * Real.log c / Real.log deltaVal)⌉ - redN)
+    let m' : ℕ := match p.m with | none => mOpt | some mv => min mv mOpt
+    let d : ℕ := m' + redN
+    let rho' : ℝ := rho / (2 : ℝ) ^ ((t : ℝ) / (d : ℝ))
+    let sigma' : ℝ := rho' * redXs.stddev * deltaVal ^ d / c ^ ((m' : ℝ) / (d : ℝ))
+    (p.q * sigma', m', d)
 
 /-- Exact cost of the classic dual attack `LWE.dual` (`ζ = 0`, `distinguish`, `lwe_dual.py` lines 702–749). -/
 noncomputable def dualCostAt (params : LWEParameters) (beta : ℕ)
@@ -89,14 +91,10 @@ noncomputable def dualCostAt (params : LWEParameters) (beta : ℕ)
     | some costRed => (mReq + costRed : ℝ)
 
 /-- Security threshold predicate for `LWE.dual`:
-    every `40 ≤ β ≤ maxBetaGlobal` has `dualCostAt ≥ 2^λ`. -/
+    every `40 ≤ β ≤ maxBetaGlobal` has `dualCostAt ≥ 2^λ` (strictly stronger than capping at `m`). -/
 noncomputable def dualMeetsThreshold (params : LWEParameters) (lambda : ℝ)
     (costModel : CostModel := defaultCostModel) : Prop :=
-  let p := params.normalize
-  let maxB : ℕ := match p.m with
-    | none => maxBetaGlobal
-    | some mv => max (min mv maxBetaGlobal) 48
-  ∀ beta : ℕ, 40 ≤ beta → beta ≤ maxB →
+  ∀ beta : ℕ, 40 ≤ beta → beta ≤ maxBetaGlobal →
     (((2 : ℝ) ^ lambda : ℝ) : WithTop ℝ) ≤ dualCostAt params beta (99 / 100) costModel
 
 /-! ### MATZOV Dual Hybrid Attack (`LWE.dual_hybrid`, Theorem 7.6 of [MATZOV22]) -/

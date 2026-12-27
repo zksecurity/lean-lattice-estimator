@@ -120,12 +120,14 @@ noncomputable def probDSD (beta : ℕ) (params : NTRUParameters)
   (1 - probAllNot, probPos)
 
 /-- `PrimalDSD.__call__` (`ntru_primal.py` lines 148–253).
-    Note: only applicable when `Xs.stddev = Xe.stddev`; otherwise returns `⊤`.
-    For non-overstretched instances where DSD never triggers, returns `⊤` (predicate = False). -/
+    Returns `none` when `params.init.Xs.stddev ≠ params.init.Xe.stddev` (matching upstream
+    `NotImplementedError` — never conflated with `⊤` infinite security!).
+    When `Xs.stddev = Xe.stddev`, returns `some ⊤` if DSD never triggers, or `some cost`. -/
 noncomputable def primalDSDCost (params : NTRUParameters)
     (shapeModel : ShapeModel := defaultShapeModel)
-    (costModel : CostModel := defaultCostModel) : WithTop ℝ :=
-  if params.Xs.stddev ≠ params.Xe.stddev then ⊤
+    (costModel : CostModel := defaultCostModel) : Option (WithTop ℝ) :=
+  let pi := params.init
+  if pi.Xs.stddev ≠ pi.Xe.stddev then none
   else
     let p := params.normalize
     let m := if p.Xs.stddev ≤ p.Xe.stddev then 2 * p.n else p.n
@@ -148,18 +150,26 @@ noncomputable def primalDSDCost (params : NTRUParameters)
           loop (beta + 1) rem' avg'
     termination_by p.n - beta
     let avgBeta := loop 2 1 0
-    if avgBeta = 0 then ⊤
-    else (costModel.cost avgBeta m : ℝ)
+    some (if avgBeta = 0 then ⊤ else (costModel.cost avgBeta m : ℝ))
 
 /-! ### 2. NTRU Security Threshold Predicates -/
 
 /-- Security threshold predicate for NTRU Primal DSD:
-    `primalDSDCost params ≥ 2^λ` (note: automatically satisfied when `Xs.stddev ≠ Xe.stddev`,
-    or when DSD never triggers, or when `avgBeta` yields cost `≥ 2^λ`). -/
+    requires `primalDSDCost` to be defined (`some c`, i.e., `params.init.Xs.stddev = params.init.Xe.stddev`)
+    and `c ≥ 2^λ` — cannot be discharged vacuously when upstream raises `NotImplementedError`. -/
 def ntruDSDMeetsThreshold (params : NTRUParameters) (targetBits : ℝ)
     (shapeModel : ShapeModel := defaultShapeModel)
     (costModel : CostModel := defaultCostModel) : Prop :=
-  (((2 : ℝ) ^ targetBits : ℝ) : WithTop ℝ) ≤ primalDSDCost params shapeModel costModel
+  ∃ c : WithTop ℝ,
+    primalDSDCost params shapeModel costModel = some c ∧
+    (((2 : ℝ) ^ targetBits : ℝ) : WithTop ℝ) ≤ c
+
+/-- Explicit out-of-domain predicate for NTRU Primal DSD when `params.init.Xs.stddev ≠ params.init.Xe.stddev`
+    (matching upstream `NotImplementedError` in `ntru_primal.py:195-196`). -/
+def ntruDSDNotApplicable (params : NTRUParameters)
+    (shapeModel : ShapeModel := defaultShapeModel)
+    (costModel : CostModel := defaultCostModel) : Prop :=
+  primalDSDCost params shapeModel costModel = none
 
 /-- NTRU Primal uSVP threshold predicate (delegates to `LWEPrimal.primalUSVPMeetsThreshold` on
     `params.normalize.toLWE`, which has `homogeneous = true` and `m = some n`). -/
@@ -186,12 +196,12 @@ def ntruMITMHybridMeetsThreshold (params : NTRUParameters) (targetBits : ℝ)
     (costModel : CostModel := defaultCostModel) : Prop :=
   primalMitmHybridMeetsThreshold params.normalize.toLWE targetBits shapeModel costModel
 
-/-- Trivial DSD satisfaction when `Xs.stddev ≠ Xe.stddev` (matching `ntru_primal.py` line 195). -/
-lemma ntruDSDMeetsThreshold_of_ne_stddev {params : NTRUParameters} {targetBits : ℝ}
+/-- `primalDSDCost` returns `none` whenever `params.init.Xs.stddev ≠ params.init.Xe.stddev`. -/
+lemma ntruDSDNotApplicable_of_ne_stddev {params : NTRUParameters}
     {shapeModel : ShapeModel} {costModel : CostModel}
-    (hne : params.Xs.stddev ≠ params.Xe.stddev) :
-    ntruDSDMeetsThreshold params targetBits shapeModel costModel := by
-  unfold ntruDSDMeetsThreshold primalDSDCost
+    (hne : params.init.Xs.stddev ≠ params.init.Xe.stddev) :
+    ntruDSDNotApplicable params shapeModel costModel := by
+  unfold ntruDSDNotApplicable primalDSDCost
   simp [hne]
 
 end NTRUPrimal

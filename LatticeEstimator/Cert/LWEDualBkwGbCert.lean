@@ -6,12 +6,11 @@ public import LatticeEstimator.Cert.LWEPrimalCert
 # Certified Security Threshold Provers for LWE Dual, Dual Hybrid (MATZOV), Coded-BKW, and Arora–GB
 
 Provides witnessed-certificate kernel verifiers and exact Mathlib soundness proofs for:
-1. `AroraGBCert` → `LWEGB.aroraGBMeetsThreshold` (O(d₀) Hilbert series prefix check +
-   high-degree invariance `hilbertSeries_cons_ge` + linear `2*d ≥ d₀` monotonicity!)
+1. `AroraGBCert` / `AroraGBGuessCert` → `LWEGB.aroraGBMeetsThreshold` and
+   `LWEGB.aroraGBGuessMeetsThreshold` (`guess_composition(arora_gb)`, O(d₀) Hilbert series prefix
+   check + high-degree invariance `hilbertSeries_cons_ge` + linear `2*d ≥ d₀` monotonicity!)
 2. `DualCert` → `LWEDual.dualMeetsThreshold` (`CertTree1D` over `β < betaThresh` + `costGeCheck`)
-3. `CodedBKWCert` → `LWEBKW.codedBKWMeetsThreshold` (exact `q^b` cutoff + `erf < 1` denominator bound)
-4. `DualHybridCert` → `LWEDual.dualHybridMeetsThreshold` (MATZOV Theorem 7.6, `costGeCheck` +
-   `kEnum` exponential cutoff + `p^(kFft+1)` FFT cutoff + `CertTree3D`)
+3. `codedBKWCostAt_ge_q_pow_b` → exact `q^b` lower bound for `LWEBKW.codedBKWCostAt`
 
 All proofs use pure kernel `decide` (ZERO `native_decide`, ZERO `sorry`, ONLY standard axioms).
 -/
@@ -526,6 +525,357 @@ theorem verifyAroraGBCert_sound (params : LWEParameters) (targetBits : ℕ) (cer
                 (by omega : cert.d0 ≤ 2 * (2 * t + 1)) hwithin hdnNN hMaxNN
               exact gbRop_ge_of_prefix_nonneg hd0Le (by norm_num) hnn hcostReal
           · simp only [hwithin, decide_false, Bool.not_false, ↓reduceIte]; exact le_top
+
+/-! ### 1b. Certified `guess_composition(arora_gb)` Prover (`LWEGB.aroraGBGuessMeetsThreshold`) -/
+
+/-- Exact bounds for dense bounded distributions whose `stddev` is invariant under `resize`. -/
+def denseExactBounds : NoiseDistribution → Option (ℤ × ℤ)
+  | .centeredBinomial η _ => some (-(η : ℤ), (η : ℤ))
+  | .uniform a b _ => some (a, b)
+  | .tUniform b _ => some (-(2 : ℤ) ^ b, (2 : ℤ) ^ b)
+  | _ => none
+
+lemma denseExactBounds_to_exactBounds {d : NoiseDistribution} {ab : ℤ × ℤ}
+    (h : denseExactBounds d = some ab) : exactBounds d = some ab := by
+  cases d <;> simp [denseExactBounds, exactBounds] at h ⊢ <;> exact h
+
+lemma denseExactBounds_resize {d : NoiseDistribution} {ab : ℤ × ℤ} (k : ℕ)
+    (h : denseExactBounds d = some ab) : denseExactBounds (d.resize k) = some ab := by
+  cases d <;> simp [denseExactBounds, NoiseDistribution.resize] at h ⊢ <;> exact h
+
+lemma denseExactBounds_stddev_resize {d : NoiseDistribution} {ab : ℤ × ℤ} (k : ℕ)
+    (h : denseExactBounds d = some ab) : (d.resize k).stddev = d.stddev := by
+  cases d <;> simp [denseExactBounds, NoiseDistribution.resize, NoiseDistribution.stddev] at h ⊢
+
+lemma denseExactBounds_bounds_resize {d : NoiseDistribution} {ab : ℤ × ℤ} (k : ℕ)
+    (h : denseExactBounds d = some ab) : (d.resize k).bounds = some ab :=
+  exactBounds_resize k (denseExactBounds_to_exactBounds h)
+
+lemma gbRop_ge_one {n prec : ℕ} {D : List (ℕ × ℕ)} {omega : ℝ} (homega : 0 ≤ omega)
+    {r : ℝ} (hr : gbRop n D omega prec = (r : WithTop ℝ)) : 1 ≤ r := by
+  unfold gbRop at hr
+  cases h : gbDreg n D prec with
+  | top => rw [h] at hr; cases hr
+  | coe dreg =>
+    rw [h] at hr
+    have heq := WithTop.coe_eq_coe.mp hr
+    rw [← heq]
+    have hch : 1 ≤ Nat.choose (n + dreg) dreg := Nat.choose_pos (Nat.le_add_left dreg n)
+    exact Real.one_le_rpow (by exact_mod_cast hch) homega
+
+/-- Witnessed certificate for `LWEGB.aroraGBGuessMeetsThreshold` (`guess_composition(arora_gb)`,
+    `ω = 2`) over ALL `ζ < p.n`!
+    For `ζ ≥ zetaMax`, `base ^ ζ ≥ 2 ^ targetBits`; for `ζ < zetaMax`, checks `d0` prefix
+    nonnegativity and `base ^ ζ * C(n - ζ + d0, d0)^2 ≥ 2 ^ targetBits`. -/
+structure AroraGBGuessCert where
+  zetaMax : ℕ
+  d0 : ℕ
+  tMin : ℕ
+  prec : ℕ := 20
+  deriving Repr, DecidableEq
+
+/-- Kernel verifier for `AroraGBGuessCert`. -/
+def verifyAroraGBGuessCert (params : LWEParameters) (targetBits : ℕ)
+    (cert : AroraGBGuessCert) : Bool :=
+  match params.m, denseExactBounds params.Xs, exactBounds params.Xe with
+  | some mv, some (sa, sb), some (ea, eb) =>
+    let d0 := cert.d0
+    let base := Int.toNat (sb - sa + 1)
+    let de := Int.toNat (eb - ea + 1)
+    let eI := params.Xe.stddevI cert.prec
+    decide (1 ≤ base) &&
+    decide (2 ^ targetBits ≤ base ^ cert.zetaMax) &&
+    stddevLeCheck cert.prec params.Xs params.Xe &&
+    (if cert.tMin == 0 then true else ltInterval (ofNat (cert.tMin - 1)) eI) &&
+    decide (d0 ≤ 2 * (2 * cert.tMin + 1)) &&
+    (List.range (min cert.zetaMax params.n)).all fun zeta =>
+      let n' := params.n - zeta
+      let dn : List (ℕ × ℕ) := [(base, n')]
+      let mCap := min mv (n' ^ de)
+      decide (d0 ≤ 2 * n') &&
+      decide (2 ^ targetBits ≤ base ^ zeta * (Nat.choose (n' + d0) d0) ^ 2) &&
+      (hilbertSeries n' dn d0).all (fun x => decide (0 ≤ x)) &&
+      (if params.Xe.isBounded then
+        (hilbertSeries n' ((de, mCap) :: dn) d0).all (fun x => decide (0 ≤ x))
+      else true) &&
+      (if params.Xe.isGaussianLike then
+        (List.range (d0 / 2 - cert.tMin)).all fun off =>
+          let t := cert.tMin + off
+          let d := 2 * t + 1
+          (hilbertSeries n' ((d, mv) :: dn) d0).all (fun x => decide (0 ≤ x))
+      else true)
+  | _, _, _ => false
+
+/-- Soundness of `verifyAroraGBGuessCert`: a single kernel `decide +kernel` proves
+    `LWEGB.aroraGBGuessMeetsThreshold` over ALL `ζ < p.n` and ALL `t ∈ [⌈σ_e⌉, n - ζ)`! -/
+theorem verifyAroraGBGuessCert_sound (params : LWEParameters) (targetBits : ℕ)
+    (cert : AroraGBGuessCert)
+    (hsDim : params.Xs.dim = none ∨ params.Xs.dim = some params.n)
+    (heDim : params.Xe.dim = none ∨ params.Xe.dim = params.m)
+    (hsMem : params.Xs.stddev ∈ᵢ params.Xs.stddevI cert.prec)
+    (heMem : params.Xe.stddev ∈ᵢ params.Xe.stddevI cert.prec)
+    (hv : verifyAroraGBGuessCert params targetBits cert = true) :
+    LWEGB.aroraGBGuessMeetsThreshold params (targetBits : ℝ) (99 / 100) 2 := by
+  unfold verifyAroraGBGuessCert at hv
+  cases hm : params.m with
+  | none => rw [hm] at hv; simp at hv
+  | some mv =>
+    cases hsb : denseExactBounds params.Xs with
+    | none => rw [hm, hsb] at hv; simp at hv
+    | some sab =>
+      cases heb : exactBounds params.Xe with
+      | none => rw [hm, hsb, heb] at hv; simp at hv
+      | some eab =>
+        rcases sab with ⟨sa, sb⟩
+        rcases eab with ⟨ea, eb⟩
+        rw [hm, hsb, heb] at hv
+        dsimp only at hv
+        have ⟨h12345, hallZeta⟩ := Bool.and_eq_true _ _ |>.mp hv
+        have ⟨h1234, hlinChk⟩ := Bool.and_eq_true _ _ |>.mp h12345
+        have ⟨h123, htMinChk⟩ := Bool.and_eq_true _ _ |>.mp h1234
+        have ⟨h12, hsLeE⟩ := Bool.and_eq_true _ _ |>.mp h123
+        have ⟨hbase1, hcutNat⟩ := Bool.and_eq_true _ _ |>.mp h12
+        simp only [decide_eq_true_eq] at hbase1 hcutNat hlinChk
+        have hsResize : params.init.Xs.stddev = params.Xs.stddev := stddev_resize_eq hsDim
+        have heResize : params.init.Xe.stddev = params.Xe.stddev := init_Xe_stddev_eq heDim
+        have hsLeER : params.Xs.stddev ≤ params.Xe.stddev := stddevLeCheck_sound hsMem heMem hsLeE
+        have hnorm : params.normalize = params.init := normalize_eq_init_of_le hsResize heResize hsLeER
+        have hinitXsBounds : params.init.Xs.bounds = some (sa, sb) :=
+          denseExactBounds_bounds_resize params.n hsb
+        have hinitXeBdd : params.init.Xe.isBounded = params.Xe.isBounded := by
+          unfold LWEParameters.init; dsimp only; rw [hm]; exact exactBounds_isBounded_resize mv heb
+        have hinitXeGauss : params.init.Xe.isGaussianLike = params.Xe.isGaussianLike := by
+          unfold LWEParameters.init; dsimp only; rw [hm]; exact isGaussianLike_resize _ _
+        have hinitXeBounds : params.init.Xe.bounds = some (ea, eb) := by
+          unfold LWEParameters.init; dsimp only; rw [hm]; exact exactBounds_resize mv heb
+        unfold aroraGBGuessMeetsThreshold
+        dsimp only
+        rw [hnorm, hinitXsBounds]
+        dsimp only
+        intro zeta hzetaLt
+        have hzetaLt' : zeta < params.n := hzetaLt
+        set n' := params.n - zeta
+        set base := Int.toNat (sb - sa + 1)
+        set pSub : LWEParameters := { params.init with n := n', Xs := params.init.Xs.resize n' }
+        have hinitXsDense : denseExactBounds params.init.Xs = some (sa, sb) :=
+          denseExactBounds_resize params.n hsb
+        have hpSubXsStd : pSub.Xs.stddev = params.Xs.stddev := by
+          calc pSub.Xs.stddev = (params.init.Xs.resize n').stddev := rfl
+            _ = params.init.Xs.stddev := denseExactBounds_stddev_resize n' hinitXsDense
+            _ = params.Xs.stddev := hsResize
+        have hpSubXeStd : pSub.Xe.stddev = params.Xe.stddev := heResize
+        have hpSubInit : pSub.init = pSub := by
+          unfold LWEParameters.init
+          dsimp only [pSub]
+          have hmSub : params.init.m = some mv := hm
+          rw [hmSub]
+          congr 1
+          · unfold LWEParameters.init; dsimp only
+            cases params.Xs <;> rfl
+          · unfold LWEParameters.init; dsimp only; rw [hm]
+            cases params.Xe <;> rfl
+        have hpSubNorm : pSub.normalize = pSub := by
+          unfold LWEParameters.normalize
+          rw [hpSubInit]
+          dsimp only
+          rw [hpSubXsStd, hpSubXeStd]
+          have hnot : ¬ params.Xe.stddev < params.Xs.stddev := not_lt.mpr hsLeER
+          simp [hnot]
+        have hpSubXsBounds : pSub.Xs.bounds = some (sa, sb) :=
+          denseExactBounds_bounds_resize n' hinitXsDense
+        have hpSubXeBounds : pSub.Xe.bounds = some (ea, eb) := hinitXeBounds
+        by_cases hbigZ : cert.zetaMax ≤ zeta
+        · have hguessGe : (2 : ℝ) ^ (targetBits : ℝ) ≤ (base : ℝ) ^ zeta := by
+            have h1 : 2 ^ targetBits ≤ base ^ zeta :=
+              le_trans hcutNat (Nat.pow_le_pow_right hbase1 hbigZ)
+            have h2 : ((2 ^ targetBits : ℕ) : ℝ) ≤ ((base ^ zeta : ℕ) : ℝ) := by exact_mod_cast h1
+            simpa [Real.rpow_natCast] using h2
+          constructor
+          · intro _
+            change match aroraGBBoundedRop pSub 2 with
+              | ⊤ => True
+              | some r => (2 : ℝ) ^ (targetBits : ℝ) ≤ (base : ℝ) ^ zeta * r
+            cases hr : aroraGBBoundedRop pSub 2 with
+            | top => trivial
+            | coe r =>
+              unfold aroraGBBoundedRop at hr
+              rw [hpSubNorm] at hr
+              dsimp only at hr
+              rw [hpSubXeBounds] at hr
+              dsimp only at hr
+              have hr1 : 1 ≤ r := gbRop_ge_one (by norm_num) hr
+              have hbaseNN : (0 : ℝ) ≤ (base : ℝ) ^ zeta := by positivity
+              change (2 : ℝ) ^ (targetBits : ℝ) ≤ (base : ℝ) ^ zeta * r
+              nlinarith
+          · intro _ t _ _
+            change match aroraGBGaussianAt pSub t (99 / 100) 2 with
+              | ⊤ => True
+              | some r => (2 : ℝ) ^ (targetBits : ℝ) ≤ (base : ℝ) ^ zeta * r
+            cases hr : aroraGBGaussianAt pSub t (99 / 100) 2 with
+            | top => trivial
+            | coe r =>
+              unfold aroraGBGaussianAt at hr
+              rw [hpSubNorm] at hr
+              dsimp only at hr
+              split_ifs at hr with hfail
+              · cases hr
+              · have hr1 : 1 ≤ r := gbRop_ge_one (by norm_num) hr
+                have hbaseNN : (0 : ℝ) ≤ (base : ℝ) ^ zeta := by positivity
+                change (2 : ℝ) ^ (targetBits : ℝ) ≤ (base : ℝ) ^ zeta * r
+                nlinarith
+        · have hzMem : zeta ∈ List.range (min cert.zetaMax params.n) := by
+            simp only [List.mem_range]; omega
+          have hzChk := List.all_eq_true.mp hallZeta zeta hzMem
+          have ⟨hz1234, hzGauss⟩ := Bool.and_eq_true _ _ |>.mp hzChk
+          have ⟨hz123, hzBdd⟩ := Bool.and_eq_true _ _ |>.mp hz1234
+          have ⟨hz12, hzDnNN⟩ := Bool.and_eq_true _ _ |>.mp hz123
+          have ⟨hzD0Le, hzCostNat⟩ := Bool.and_eq_true _ _ |>.mp hz12
+          simp only [decide_eq_true_eq] at hzD0Le hzCostNat
+          have hdnSub : equationsForSecret pSub = [(base, n')] := by
+            unfold equationsForSecret
+            rw [hpSubXsStd, hpSubXeStd]
+            have hnot : ¬ params.Xe.stddev < params.Xs.stddev := not_lt.mpr hsLeER
+            simp only [hnot, ↓reduceIte]
+            rw [hpSubXsBounds]
+          have hcostMulReal : (2 : ℝ) ^ (targetBits : ℝ) ≤
+              (base : ℝ) ^ zeta * (((Nat.choose (n' + cert.d0) cert.d0 : ℕ) : ℝ) ^ (2 : ℝ)) := by
+            have h1 : ((2 ^ targetBits : ℕ) : ℝ) ≤
+                ((base ^ zeta * (Nat.choose (n' + cert.d0) cert.d0) ^ 2 : ℕ) : ℝ) := by
+              exact_mod_cast hzCostNat
+            simpa [Real.rpow_natCast, Nat.cast_mul, Nat.cast_pow] using h1
+          have hbaseNN : (0 : ℝ) ≤ (base : ℝ) ^ zeta := by positivity
+          have hchooseGe : ∀ {D : List (ℕ × ℕ)} {r : ℝ},
+              (hilbertSeries n' D cert.d0).all (fun x => decide (0 ≤ x)) = true →
+              gbRop n' D 2 (2 * n') = (r : WithTop ℝ) →
+              (2 : ℝ) ^ (targetBits : ℝ) ≤ (base : ℝ) ^ zeta * r := by
+            intro D r hnn hr
+            have hlen : (hilbertSeries n' D cert.d0).length = cert.d0 := by
+              unfold hilbertSeries
+              have hinit : (invOneMinusZPowTrunc cert.d0 n').length = cert.d0 := by
+                unfold invOneMinusZPowTrunc
+                split_ifs
+                · simp
+                · have hgo_len : ∀ f k cur, (invOneMinusZPowTrunc.go n' k cur f).length = f := by
+                    intro f; induction f with
+                    | zero => intro _ _; rfl
+                    | succ f ih => intro k cur; unfold invOneMinusZPowTrunc.go; simp [ih]
+                  exact hgo_len cert.d0 0 1
+              have hfold : ∀ (E : List (ℕ × ℕ)) (acc : List ℤ), acc.length = cert.d0 →
+                  (E.foldl (fun acc (d, m) => polyMulTrunc cert.d0 acc (oneMinusZPowTrunc cert.d0 d m)) acc).length = cert.d0 := by
+                intro E; induction E with
+                | nil => intro acc h; exact h
+                | cons _ rest ih => intro acc _; simp only [List.foldl_cons]; exact ih _ (by unfold polyMulTrunc; simp)
+              exact hfold D _ hinit
+            have hnn' : ∀ k < cert.d0, 0 ≤ (hilbertSeries n' D (2 * n')).getD k 0 := by
+              intro k hk
+              rw [← hilbertSeries_prefix n' D hzD0Le k hk]
+              have hmem : (hilbertSeries n' D cert.d0)[k]'(by omega) ∈ hilbertSeries n' D cert.d0 := List.getElem_mem _
+              have hdec := List.all_eq_true.mp hnn _ hmem
+              simp only [decide_eq_true_eq] at hdec
+              simpa [List.getD_eq_getElem?_getD, hlen, hk] using hdec
+            have hdreg : (cert.d0 : WithTop ℕ) ≤ gbDreg n' D (2 * n') :=
+              firstNegIdx_ge_of_nonneg _ cert.d0 hnn'
+            unfold gbRop at hr
+            cases hd : gbDreg n' D (2 * n') with
+            | top => rw [hd] at hr; cases hr
+            | coe dreg =>
+              rw [hd] at hr hdreg
+              have hdLe : cert.d0 ≤ dreg := WithTop.coe_le_coe.mp hdreg
+              have heq := WithTop.coe_eq_coe.mp hr
+              have hch : Nat.choose (n' + cert.d0) cert.d0 ≤ Nat.choose (n' + dreg) dreg := by
+                have hmono : ∀ a b, a ≤ b → Nat.choose (n' + a) a ≤ Nat.choose (n' + b) b := by
+                  intro a b hab
+                  induction hab with
+                  | refl => exact le_rfl
+                  | @step m _ ih =>
+                    have h1 : n' + (m + 1) = (n' + m) + 1 := by omega
+                    rw [h1, Nat.choose_succ_succ]; omega
+                exact hmono cert.d0 dreg hdLe
+              have hrGe : ((Nat.choose (n' + cert.d0) cert.d0 : ℕ) : ℝ) ^ (2 : ℝ) ≤ r := by
+                rw [← heq]
+                exact Real.rpow_le_rpow (Nat.cast_nonneg _) (by exact_mod_cast hch) (by norm_num)
+              exact le_trans hcostMulReal (mul_le_mul_of_nonneg_left hrGe hbaseNN)
+          have hmSub : pSub.m = some mv := hm
+          constructor
+          · intro hbdd
+            have hbdd' : params.Xe.isBounded = true := by simpa [pSub, hinitXeBdd] using hbdd
+            simp only [hbdd', ↓reduceIte] at hzBdd
+            change match aroraGBBoundedRop pSub 2 with
+              | ⊤ => True
+              | some r => (2 : ℝ) ^ (targetBits : ℝ) ≤ (base : ℝ) ^ zeta * r
+            cases hr : aroraGBBoundedRop pSub 2 with
+            | top => trivial
+            | coe r =>
+              unfold aroraGBBoundedRop at hr
+              rw [hpSubNorm] at hr
+              dsimp only at hr
+              rw [hpSubXeBounds, hdnSub, hmSub] at hr
+              dsimp only at hr
+              change (2 : ℝ) ^ (targetBits : ℝ) ≤ (base : ℝ) ^ zeta * r
+              exact hchooseGe hzBdd hr
+          · intro hgauss t htGe htLt
+            have hgauss' : params.Xe.isGaussianLike = true := by simpa [pSub, hinitXeGauss] using hgauss
+            simp only [hgauss', ↓reduceIte] at hzGauss
+            have htMinLe : cert.tMin ≤ t := by
+              by_cases ht0 : cert.tMin = 0
+              · omega
+              · have hbeq : (cert.tMin == 0) = false := by simp [ht0]
+                simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at htMinChk
+                have hltSe : ((cert.tMin - 1 : ℕ) : ℝ) < params.Xe.stddev :=
+                  ltInterval_sound (mem_ofNat (cert.tMin - 1)) heMem htMinChk
+                rw [hpSubXeStd] at htGe
+                have hceilGe : (cert.tMin : ℤ) ≤ ⌈params.Xe.stddev⌉ := by
+                  have h1 : ((cert.tMin - 1 : ℕ) : ℤ) < ⌈params.Xe.stddev⌉ :=
+                    Int.lt_ceil.mpr (by exact_mod_cast hltSe)
+                  omega
+                have htoNat : cert.tMin ≤ ⌈params.Xe.stddev⌉.toNat := by
+                  have := Int.toNat_le_toNat hceilGe; simpa using this
+                omega
+            change match aroraGBGaussianAt pSub t (99 / 100) 2 with
+              | ⊤ => True
+              | some r => (2 : ℝ) ^ (targetBits : ℝ) ≤ (base : ℝ) ^ zeta * r
+            cases hr : aroraGBGaussianAt pSub t (99 / 100) 2 with
+            | top => trivial
+            | coe r =>
+              unfold aroraGBGaussianAt at hr
+              rw [hpSubNorm] at hr
+              dsimp only at hr
+              rw [hmSub] at hr
+              dsimp only at hr
+              by_cases hwithin : gaussianMCan pSub t (99 / 100) ≤ mv
+              · simp only [hwithin, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hr
+                rw [hdnSub] at hr
+                change (2 : ℝ) ^ (targetBits : ℝ) ≤ (base : ℝ) ^ zeta * r
+                by_cases hhigh : cert.d0 ≤ 2 * t + 1
+                · have hnn : (hilbertSeries n' ((2 * t + 1, gaussianMCan pSub t (99 / 100)) :: [(base, n')]) cert.d0).all
+                      (fun x => decide (0 ≤ x)) = true := by
+                    rw [List.all_eq_true]
+                    intro x hx
+                    rw [List.mem_iff_getElem] at hx
+                    rcases hx with ⟨k, hkLen, rfl⟩
+                    have hlen1 : (hilbertSeries n' ((2 * t + 1, gaussianMCan pSub t (99 / 100)) :: [(base, n')]) cert.d0).length = cert.d0 := by
+                      unfold hilbertSeries; simp [List.foldl_cons, polyMulTrunc]
+                    have hk : k < cert.d0 := by rw [hlen1] at hkLen; exact hkLen
+                    have hget : (hilbertSeries n' ((2 * t + 1, gaussianMCan pSub t (99 / 100)) :: [(base, n')]) cert.d0)[k]'hkLen =
+                        (hilbertSeries n' ((2 * t + 1, gaussianMCan pSub t (99 / 100)) :: [(base, n')]) cert.d0).getD k 0 := by
+                      simp [List.getD_eq_getElem?_getD, hkLen]
+                    rw [hget, hilbertSeries_cons_ge n' cert.d0 (2 * t + 1) _ _ hhigh (by omega) k hk]
+                    have hlen2 : (hilbertSeries n' [(base, n')] cert.d0).length = cert.d0 := by
+                      unfold hilbertSeries; simp [List.foldl_cons, polyMulTrunc]
+                    have hmem2 : (hilbertSeries n' [(base, n')] cert.d0)[k]'(by omega) ∈ hilbertSeries n' [(base, n')] cert.d0 :=
+                      List.getElem_mem _
+                    have hdec := List.all_eq_true.mp hzDnNN _ hmem2
+                    simpa [List.getD_eq_getElem?_getD, hlen2, hk] using hdec
+                  exact hchooseGe hnn hr
+                · have hoffMem : (t - cert.tMin) ∈ List.range (cert.d0 / 2 - cert.tMin) := by
+                    simp only [List.mem_range]; omega
+                  have hMaxNN := List.all_eq_true.mp hzGauss (t - cert.tMin) hoffMem
+                  have hEqT : cert.tMin + (t - cert.tMin) = t := by omega
+                  rw [hEqT] at hMaxNN
+                  have hnn := hilbertSeries_cons_linear_mono (by omega : 1 ≤ 2 * t + 1)
+                    (by omega : cert.d0 ≤ 2 * (2 * t + 1)) hwithin hzDnNN hMaxNN
+                  exact hchooseGe hnn hr
+              · simp only [hwithin, decide_false, Bool.not_false, ↓reduceIte] at hr; cases hr
 
 /-! ### 2. Certified Dual Attack Prover (`LWEDual.dualMeetsThreshold`) -/
 
@@ -1114,6 +1464,22 @@ theorem verifyDualCert_sound (params : LWEParameters) (targetBits : ℚ) (nn : N
                 Real.sqrt (4 / 3) * ((delta sDim) ^ ((sDim : ℤ) - 1) * (delta b) ^ (1 - (sDim : ℤ))) by ring]
             set rhoB := ((CostModel.matzov nn).shortVectors b (2 * b) none true none).rho
             set cR := params.Xs.stddev * (params.q : ℝ) / params.Xe.stddev
+            have hssPosR : (0 : ℝ) < params.Xs.stddev := by
+              have hlo : (0 : ℝ) < (params.Xs.stddevI p).lo.toReal := by
+                unfold Dyadic.toReal; exact mul_pos (by exact_mod_cast hssPos) (by positivity)
+              linarith [hsMem.1]
+            have hredXsStdEq : (match params.init.Xs with
+                | .sparseTernary _ _ _ => (params.init.Xs.splitBalanced 0 (some 0)).2
+                | .sparseBinomial _ _ _ => (params.init.Xs.splitBalanced 0 (some 0)).2
+                | _ => params.init.Xs.resize (params.init.n - 0)).stddev = params.Xs.stddev := by
+              rw [← hsResize]
+              cases params.init.Xs <;>
+                simp [NoiseDistribution.splitBalanced, NoiseDistribution.resize, NoiseDistribution.stddev]
+            have hredXsNe0 : (match params.init.Xs with
+                | .sparseTernary _ _ _ => (params.init.Xs.splitBalanced 0 (some 0)).2
+                | .sparseBinomial _ _ _ => (params.init.Xs.splitBalanced 0 (some 0)).2
+                | _ => params.init.Xs.resize (params.init.n - 0)).stddev ≠ 0 := by
+              rw [hredXsStdEq]; exact ne_of_gt hssPosR
             have hredEq : (dualReduceParams (delta b) params.init 0 0 rhoB 0).1 / (params.init.q : ℝ) =
                 rhoB * params.Xs.stddev *
                   Real.exp ((dualReduceParams (delta b) params.init 0 0 rhoB 0).2.2 * Real.log (delta b) +
@@ -1121,6 +1487,8 @@ theorem verifyDualCert_sound (params : LWEParameters) (targetBits : ℚ) (nn : N
               unfold dualReduceParams
               rw [hnormInit]
               dsimp only
+              split_ifs with hzero
+              · exact absurd hzero hredXsNe0
               have hredXsStd : ∀ (redXs : NoiseDistribution),
                   redXs.stddev = params.Xs.stddev →
                   let mOpt := max 1 (Int.toNat ⌈Real.sqrt (((params.init.n - 0 : ℕ) : ℝ) * Real.log (redXs.stddev * (params.init.q : ℝ) / params.init.Xe.stddev) / Real.log (delta b))⌉ - (params.init.n - 0))
@@ -1154,15 +1522,14 @@ theorem verifyDualCert_sound (params : LWEParameters) (targetBits : ℚ) (nn : N
                   rhoB * params.Xs.stddev * Real.exp (((m' + params.init.n : ℕ) : ℝ) * Real.log (delta b) + ((params.n : ℝ) / ((m' + params.init.n : ℕ) : ℝ)) * Real.log cR) / cR
                 rw [hdiv]
                 ring
-              apply hredXsStd
-              rw [← hsResize]
-              cases params.init.Xs <;>
-                simp [NoiseDistribution.splitBalanced, NoiseDistribution.resize, NoiseDistribution.stddev]
+              exact hredXsStd _ hredXsStdEq
             set dN := (dualReduceParams (delta b) params.init 0 0 rhoB 0).2.2
             have hdNPos : (0 : ℝ) < (dN : ℝ) := by
               unfold dN dualReduceParams; rw [hnormInit]; dsimp only
-              have : 0 < params.init.n := hnpos
-              exact_mod_cast (by omega : 0 < _ + params.init.n)
+              split_ifs with hzero
+              · exact absurd hzero hredXsNe0
+              · have : 0 < params.init.n := hnpos
+                exact_mod_cast (by omega : 0 < _ + params.init.n)
             have hamgm : 2 * Real.sqrt ((params.n : ℝ) * Real.log cR * Real.log (delta b)) ≤
                 (dN : ℝ) * Real.log (delta b) + ((params.n : ℝ) / (dN : ℝ)) * Real.log cR := by
               have hprod : ((dN : ℝ) * Real.log (delta b)) * (((params.n : ℝ) / (dN : ℝ)) * Real.log cR) =
@@ -1187,10 +1554,6 @@ theorem verifyDualCert_sound (params : LWEParameters) (targetBits : ℚ) (nn : N
               le_trans (expDyadic_mem hamgmExpOk).1 (Real.exp_le_exp.mpr hamgmMem.1)
             have hrhoLoPos : (0 : ℝ) < rhoI.lo.toReal := by
               unfold Dyadic.toReal; exact mul_pos (by exact_mod_cast hrhoPos) (by positivity)
-            have hssPosR : (0 : ℝ) < params.Xs.stddev := by
-              have hlo : (0 : ℝ) < (params.Xs.stddevI p).lo.toReal := by
-                unfold Dyadic.toReal; exact mul_pos (by exact_mod_cast hssPos) (by positivity)
-              linarith [hsMem.1]
             have hcPosR : (0 : ℝ) < cR := by
               have hlo : (0 : ℝ) < (div p (mul p (params.Xs.stddevI p) (ofNat params.q)) (params.Xe.stddevI p)).lo.toReal := by
                 unfold Dyadic.toReal; exact mul_pos (by exact_mod_cast hcPos) (by positivity)
@@ -1389,23 +1752,29 @@ theorem codedBKWCostAt_ge_q_pow_b {params : LWEParameters} {b t2 : ℕ}
           exact_mod_cast (by omega : j + 1 ≤ t1 + t2')
         have hMNN : (0 : ℝ) ≤ (M : ℝ) := Nat.cast_nonneg M
         nlinarith
-      have hC2a : 0 ≤ ((List.range t2').map fun j =>
-          4 * ((M : ℝ) + ((j + 1 : ℕ) : ℝ) * (((params.init.q : ℝ) ^ b - 1) / 2)) *
-            (codedBKWN (j + 1) sigmaSet b params.init.q : ℝ)).foldl (· + ·) 0 := by
-        apply list_foldl_add_ge
-        intro x hx; rw [List.mem_map] at hx; rcases hx with ⟨j, _, rfl⟩
-        have hMNN : (0 : ℝ) ≤ (M : ℝ) := Nat.cast_nonneg M
-        have hjNN : (0 : ℝ) ≤ ((j + 1 : ℕ) : ℝ) := Nat.cast_nonneg _
-        exact mul_nonneg (mul_nonneg (by norm_num) (by nlinarith)) (Nat.cast_nonneg _)
-      have hC2b : 0 ≤ ((List.range t2').map fun j =>
-          ((ntop + ntest +
-            ((List.range (j + 1)).map (fun k => codedBKWN (k + 1) sigmaSet b params.init.q)).foldl (· + ·) 0 : ℕ) : ℝ) *
-            ((M : ℝ) + ((j + 1 - 1 : ℕ) : ℝ) * (((params.init.q : ℝ) ^ b - 1) / 2))).foldl (· + ·) 0 := by
-        apply list_foldl_add_ge
-        intro x hx; rw [List.mem_map] at hx; rcases hx with ⟨j, _, rfl⟩
-        have hMNN : (0 : ℝ) ≤ (M : ℝ) := Nat.cast_nonneg M
-        have hjNN : (0 : ℝ) ≤ ((j + 1 - 1 : ℕ) : ℝ) := Nat.cast_nonneg _
-        exact mul_nonneg (Nat.cast_nonneg _) (by nlinarith)
+      have hC2a : 0 ≤ (if ntest = 0 then (0 : ℝ) else
+          ((List.range t2').map fun j =>
+            4 * ((M : ℝ) + ((j + 1 : ℕ) : ℝ) * (((params.init.q : ℝ) ^ b - 1) / 2)) *
+              (codedBKWN (j + 1) sigmaSet b params.init.q : ℝ)).foldl (· + ·) 0) := by
+        split_ifs
+        · exact le_rfl
+        · apply list_foldl_add_ge
+          intro x hx; rw [List.mem_map] at hx; rcases hx with ⟨j, _, rfl⟩
+          have hMNN : (0 : ℝ) ≤ (M : ℝ) := Nat.cast_nonneg M
+          have hjNN : (0 : ℝ) ≤ ((j + 1 : ℕ) : ℝ) := Nat.cast_nonneg _
+          exact mul_nonneg (mul_nonneg (by norm_num) (by nlinarith)) (Nat.cast_nonneg _)
+      have hC2b : 0 ≤ (if ntest = 0 then (0 : ℝ) else
+          ((List.range t2').map fun j =>
+            ((ntop + ntest +
+              ((List.range (j + 1)).map (fun k => codedBKWN (k + 1) sigmaSet b params.init.q)).foldl (· + ·) 0 : ℕ) : ℝ) *
+              ((M : ℝ) + ((j + 1 - 1 : ℕ) : ℝ) * (((params.init.q : ℝ) ^ b - 1) / 2))).foldl (· + ·) 0) := by
+        split_ifs
+        · exact le_rfl
+        · apply list_foldl_add_ge
+          intro x hx; rw [List.mem_map] at hx; rcases hx with ⟨j, _, rfl⟩
+          have hMNN : (0 : ℝ) ≤ (M : ℝ) := Nat.cast_nonneg M
+          have hjNN : (0 : ℝ) ≤ ((j + 1 - 1 : ℕ) : ℝ) := Nat.cast_nonneg _
+          exact mul_nonneg (Nat.cast_nonneg _) (by nlinarith)
       have hpowZGe1 : (1 : ℝ) ≤ (2 * zeta + 1) ^ ntop := one_le_pow₀ (by linarith)
       have hC3 : 0 ≤ (M : ℝ) * (ntop : ℝ) * (2 * zeta + 1) ^ ntop :=
         mul_nonneg (mul_nonneg (Nat.cast_nonneg M) (Nat.cast_nonneg ntop)) (by linarith)

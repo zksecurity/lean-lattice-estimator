@@ -38,13 +38,16 @@ noncomputable def babaiProb (r : List ℝ) (norm : ℝ) : ℝ :=
   let b := (1 / 2 : ℝ)
   r.foldl (fun acc ri => acc * (1 - betaCDF a b (1 - ri / denom))) 1
 
-/-- Hypergeometric drop probability (`prob.drop` in `estimator/prob.py`). -/
+/-- Hypergeometric drop probability (`prob.drop` in `estimator/prob.py`).
+    Explicitly guards `fail > k ∨ h > n ∨ k > n` so `Nat` subtraction never truncates silently. -/
 noncomputable def drop (n h k : ℕ) (fail : ℕ := 0) (rotations : Bool := false) : ℝ :=
-  let K := n - h
-  let obs := k - fail
-  let pDrop : ℝ :=
-    ((Nat.choose K obs * Nat.choose (n - K) fail : ℕ) : ℝ) / (Nat.choose n k : ℝ)
-  if rotations then 1 - (1 - pDrop) ^ n else pDrop
+  if fail > k ∨ h > n ∨ k > n then 0
+  else
+    let K := n - h
+    let obs := k - fail
+    let pDrop : ℝ :=
+      ((Nat.choose K obs * Nat.choose h fail : ℕ) : ℝ) / (Nat.choose n k : ℝ)
+    if rotations then 1 - (1 - pDrop) ^ n else pDrop
 
 /-- Number of trials to amplify `successProb` to `targetProb` (`prob.amplify`). -/
 noncomputable def amplify (targetProb successProb : ℝ) (majority : Bool := false) : WithTop ℕ :=
@@ -76,21 +79,23 @@ noncomputable def guessingSetAndHitProb (zeta : ℕ) (dist : NoiseDistribution) 
     let n := dist.dim.getD 0
     let h := dist.hammingWeight
     let minHw := if zeta + h > n then zeta + h - n else 0
-    let baseOpt : Option ℕ := match dist.bounds with
-      | some (a, b) => some (b - a).toNat
-      | none => none
-    let rangeHw := List.range (hw + 1 - minHw)
-    let probSum : ℝ :=
-      rangeHw.foldl (fun acc off => acc + drop n h zeta (minHw + off)) 0
-    let spaceSum : WithTop ℝ :=
-      match baseOpt with
-      | none => if hw = 0 ∧ minHw = 0 then (1 : ℝ) else ⊤
-      | some base =>
-        let total : ℝ := rangeHw.foldl (fun acc off =>
-          let w := minHw + off
-          acc + (Nat.choose zeta w : ℝ) * (base : ℝ) ^ w) 0
-        (total : ℝ)
-    (spaceSum, probSum)
+    if zeta > n ∨ hw < minHw ∨ hw > min zeta h then (⊤, 0)
+    else
+      let baseOpt : Option ℕ := match dist.bounds with
+        | some (a, b) => some (b - a).toNat
+        | none => none
+      let rangeHw := List.range (hw + 1 - minHw)
+      let probSum : ℝ :=
+        rangeHw.foldl (fun acc off => acc + drop n h zeta (minHw + off)) 0
+      let spaceSum : WithTop ℝ :=
+        match baseOpt with
+        | none => if hw = 0 ∧ minHw = 0 then (1 : ℝ) else ⊤
+        | some base =>
+          let total : ℝ := rangeHw.foldl (fun acc off =>
+            let w := minHw + off
+            acc + (Nat.choose zeta w : ℝ) * (base : ℝ) ^ w) 0
+          (total : ℝ)
+      (spaceSum, probSum)
 
 /-- Numerical midpoint integral for conditional chi-squared probability (`prob.conditional_chi_squared`). -/
 noncomputable def conditionalChiSquared (d1 d2 : ℕ) (lt l2 : ℝ) : ℝ :=

@@ -82,17 +82,16 @@ noncomputable def primalM (p : LWEParameters) : WithTop ℕ :=
   | none => ⊤
   | some m => if p.Xs.stddev ≤ p.Xe.stddev then ((m + p.n : ℕ) : WithTop ℕ) else (m : WithTop ℕ)
 
-/-- Modulus switching (`LWEParameters.switch_modulus` in `lwe_parameters.py`). -/
-noncomputable def switchModulus (p : LWEParameters) : LWEParameters :=
+/-- Modulus switching scale & target modulus (`LWEParameters.switch_modulus` in `lwe_parameters.py`).
+    Returns `(newQ, newXeStddev)` when switching is beneficial (`scale ≤ 1/√2`), else `(p.q, p.Xe.stddev)`. -/
+noncomputable def switchModulusSpec (p : LWEParameters) : ℕ × ℝ :=
   let p := p.init
   let h : ℝ := (p.n : ℝ) * p.Xs.density
   let xrStddev : ℝ := Real.sqrt (h / 12) * p.Xs.stddev
   let newQ : ℕ := Int.toNat ⌈xrStddev * (p.q : ℝ) / p.Xe.stddev⌉
   let scale : ℝ := (newQ : ℝ) / (p.q : ℝ)
-  if scale > 1 / Real.sqrt 2 then p
-  else
-    -- Scaled parameters (kept symbolic via real stddev when needed)
-    { p with q := newQ }
+  if scale > 1 / Real.sqrt 2 then (p.q, p.Xe.stddev)
+  else (newQ, Real.sqrt 2 * p.Xe.stddev * scale)
 
 end LWEParameters
 

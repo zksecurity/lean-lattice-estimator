@@ -5,17 +5,15 @@ public import LatticeEstimator.Cert.SISCert
 /-!
 # Certified Security Threshold Provers for LWE & NTRU Primal Attacks
 
-Witnessed-certificate kernel verifiers and exact Mathlib soundness proofs for all four
-primal attacks (shared by BOTH `LWE` and `NTRU`):
-1. `PrimalUSVPCert` → `LWEPrimal.primalUSVPMeetsThreshold` (under GSA)
+Witnessed-certificate kernel verifiers and exact Mathlib soundness proofs for LWE and NTRU
+primal attacks:
+1. `PrimalUSVPCert` / `PrimalUSVPCert1D` → `LWEPrimal.primalUSVPMeetsThreshold` (under GSA)
 2. `PrimalBDDCert` → `LWEPrimal.primalBDDMeetsThreshold` (under GSA)
-3. `PrimalHybridCert` → `LWEPrimal.primalHybridMeetsThreshold` (under GSA, dense & sparse secrets)
-4. `PrimalMITMHybridCert` → `LWEPrimal.primalMitmHybridMeetsThreshold` (under GSA)
 
 Key mathematical speedups:
 - `costGeCheck` eliminates ALL `β ≥ betaThresh` in ONE check!
+- `amgm_usvp_bound` eliminates `d` analytically for 1D uSVP certificates (works for `m = none` too!).
 - `gsa_suffix_sum_logNorm` turns `PrimalHybrid.svp_dimension` into an O(1) closed-form check!
-- `mitmBabaiProb ≤ (erf(√r_{d-k} / (2√2 σ_e)))^k` bounds `mitmBabaiProb` with ONE `erfI` call!
 -/
 
 @[expose] public section
@@ -257,14 +255,15 @@ theorem verifyPrimalUSVPCert_sound (params : LWEParameters) (targetBits : ℚ) (
     have hinitN : params.init.n = params.n := rfl
     have hinitQ : params.init.q = params.q := rfl
     by_cases hbig : cert.betaThresh ≤ beta
-    · have hnotlt : ¬ d < beta := by omega
-      simp only [hnotlt, ↓reduceIte]
-      by_cases hpred : usvpGsaPredicate params.init beta d
-          (if params.init.homogeneous then none else some params.init.Xe.stddev)
-          (xiFactor params.Xs params.Xe)
-      · simp only [hpred, ↓reduceIte]
-        exact WithTop.coe_le_coe.mpr (costGeCheck_sound hbig hcostCheck)
-      · simp only [hpred, ↓reduceIte]; exact le_top
+    · by_cases hdLt : d < beta ∨ d < params.init.n
+      · simp only [hdLt, ↓reduceIte]; exact le_top
+      · simp only [hdLt, ↓reduceIte]
+        by_cases hpred : usvpGsaPredicate params.init beta d
+            (if params.init.homogeneous then none else some params.init.Xe.stddev)
+            (xiFactor params.Xs params.Xe)
+        · simp only [hpred, ↓reduceIte]
+          exact WithTop.coe_le_coe.mpr (costGeCheck_sound hbig hcostCheck)
+        · simp only [hpred, ↓reduceIte]; exact le_top
     · have hdm : d ≤ mv + params.n + 1 := by
         have hmle := primalEffectiveM_le_nat hm
         have hsum : primalEffectiveM params + 1 ≤ ((mv + params.n + 1 : ℕ) : WithTop ℕ) := by
@@ -379,9 +378,9 @@ theorem verifyPrimalUSVPCert_sound (params : LWEParameters) (targetBits : ℚ) (
             cases hhom : params.homogeneous <;> simp only [hhom, Bool.false_eq_true, ↓reduceIte] at hrhsLt ⊢ <;> linarith
       have hnotPred := cert.boxCover.verify_sound hleafSound 40 (cert.betaThresh - 1) 40 (mv + params.n + 1)
         htree beta d hbeta40 (by omega) (by omega) hdm hbd
-      have hnotlt : ¬ d < beta := by omega
-      simp only [hnotlt, hnotPred, ↓reduceIte]
-      exact le_top
+      by_cases hdLt : d < beta ∨ d < params.init.n
+      · simp only [hdLt, ↓reduceIte]; exact le_top
+      · simp only [hdLt, hnotPred, ↓reduceIte]; exact le_top
 
 /-! ### 1b. Fast AM–GM 1D Certified Primal uSVP Prover (`CertTree1D`, works for `m = none` too!) -/
 
@@ -500,14 +499,15 @@ theorem verifyPrimalUSVPCert1D_sound (params : LWEParameters) (targetBits : ℚ)
   have hinitN : params.init.n = params.n := rfl
   have hinitQ : params.init.q = params.q := rfl
   by_cases hbig : cert.betaThresh ≤ beta
-  · have hnotlt : ¬ d < beta := by omega
-    simp only [hnotlt, ↓reduceIte]
-    by_cases hpred : usvpGsaPredicate params.init beta d
-        (if params.init.homogeneous then none else some params.init.Xe.stddev)
-        (xiFactor params.Xs params.Xe)
-    · simp only [hpred, ↓reduceIte]
-      exact WithTop.coe_le_coe.mpr (costGeCheck_sound hbig hcostCheck)
-    · simp only [hpred, ↓reduceIte]; exact le_top
+  · by_cases hdLt : d < beta ∨ d < params.init.n
+    · simp only [hdLt, ↓reduceIte]; exact le_top
+    · simp only [hdLt, ↓reduceIte]
+      by_cases hpred : usvpGsaPredicate params.init beta d
+          (if params.init.homogeneous then none else some params.init.Xe.stddev)
+          (xiFactor params.Xs params.Xe)
+      · simp only [hpred, ↓reduceIte]
+        exact WithTop.coe_le_coe.mpr (costGeCheck_sound hbig hcostCheck)
+      · simp only [hpred, ↓reduceIte]; exact le_top
   · have hleafSound : ∀ bLo bHi, bLo ≤ bHi →
         checkUSVPLeaf1D params.homogeneous p (params.Xe.stddevI p) (log p (ofNat params.q)) KI bLo bHi = true →
         ∀ b, bLo ≤ b → b ≤ bHi →
@@ -609,9 +609,9 @@ theorem verifyPrimalUSVPCert1D_sound (params : LWEParameters) (targetBits : ℚ)
           linarith
     have hnotPred := cert.betaCover.verify_sound hleafSound 40 (cert.betaThresh - 1)
       htree beta hbeta40 (by omega) hbd
-    have hnotlt : ¬ d < beta := by omega
-    simp only [hnotlt, hnotPred, ↓reduceIte]
-    exact le_top
+    by_cases hdLt : d < beta ∨ d < params.init.n
+    · simp only [hdLt, ↓reduceIte]; exact le_top
+    · simp only [hdLt, hnotPred, ↓reduceIte]; exact le_top
 
 /-- Fast 1D certificate synthesizer for `PrimalUSVPCert1D` (works for both finite and infinite `m`!). -/
 def synthPrimalUSVPCert1D (params : LWEParameters) (targetBits : ℚ) (costModel : CostModel)
@@ -894,8 +894,8 @@ structure PrimalBDDCert where
 /-- Leaf check for `¬ svpDimSuccess` on `(β, d, η) ∈ [bLo, bHi] × [dLo, dHi] × [eLo, eHi]` (`eLo ≥ 49`). -/
 def checkBDDLeafHigh (n : ℕ) (homogeneous : Bool) (prec : ℕ)
     (seI logQ logXi logSe : Interval) (bLo bHi dLo dHi eLo eHi : ℕ) : Bool :=
-  if dHi < bLo || eHi < bLo || (if homogeneous then dHi else dHi + 1) < eLo then true
-  else if bLo < 40 || dLo < 40 || eLo < 49 then false
+  if dHi < bLo || dHi < n || eHi < bLo || (if homogeneous then dHi else dHi + 1) < eLo then true
+  else if bLo < 40 || dLo < 40 || dLo < n || eLo < 49 then false
   else
     let dI := natRangeI dLo dHi
     let eI := natRangeI eLo eHi
@@ -921,8 +921,8 @@ def checkBDDLeafHigh (n : ℕ) (homogeneous : Bool) (prec : ℕ)
 /-- Leaf check for `¬ svpDimSuccess` for a single small `η` (`40 ≤ η ≤ 48`) using exact `ghConstantNum`. -/
 def checkBDDLeafSingleEta (n : ℕ) (homogeneous : Bool) (prec : ℕ)
     (seI logQ logXi logSe : Interval) (bLo bHi dLo dHi eta : ℕ) : Bool :=
-  if dHi < bLo || eta < bLo || (if homogeneous then dHi else dHi + 1) < eta then true
-  else if bLo < 40 || dLo < 40 || eta == 0 || eta >= 49 then false
+  if dHi < bLo || dHi < n || eta < bLo || (if homogeneous then dHi else dHi + 1) < eta then true
+  else if bLo < 40 || dLo < 40 || dLo < n || eta == 0 || eta >= 49 then false
   else
     let dI := natRangeI dLo dHi
     let k := if homogeneous then eta else eta - 1
@@ -969,12 +969,15 @@ def verifyPrimalBDDCert (params : LWEParameters) (targetBits : ℚ) (costModel :
     logOk p xiI &&
     logOk p eI &&
     costGeCheck p costModel cert.betaThresh targetBits &&
-    cert.lowCover.verify
-      (checkBDDLeafLow params.n params.homogeneous p eI logQ logXi logSe)
-      40 48 40 mMax &&
-    cert.boxCover.verify
-      (checkBDDLeafHigh params.n params.homogeneous p eI logQ logXi logSe)
-      40 (cert.betaThresh - 1) 40 mMax 49 (cert.betaThresh - 1)
+    let dMin := max 40 params.n
+    (if mMax < dMin then true
+     else
+       cert.lowCover.verify
+         (checkBDDLeafLow params.n params.homogeneous p eI logQ logXi logSe)
+         40 48 dMin mMax &&
+       cert.boxCover.verify
+         (checkBDDLeafHigh params.n params.homogeneous p eI logQ logXi logSe)
+         40 (cert.betaThresh - 1) dMin mMax 49 (cert.betaThresh - 1))
 
 /-- `CostModel.cost` is nonneg for `beta ≥ 20`. -/
 lemma costModel_cost_nonneg_of_ge20 (model : CostModel) (beta : ℝ) (d : ℕ) (hb : 20 ≤ beta) :
@@ -1069,7 +1072,7 @@ theorem verifyPrimalBDDCert_sound (params : LWEParameters) (targetBits : ℚ) (c
   | some mv =>
     rw [hm] at hv
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hv
-    rcases hv with ⟨⟨⟨⟨⟨⟨⟨⟨⟨hbeta, hqpos⟩, hsLeE⟩, hxiOk⟩, hlogQOk⟩, hlogXiOk⟩, hlogSeOk⟩, hcostCheck⟩, hlowTree⟩, hhighTree⟩
+    rcases hv with ⟨⟨⟨⟨⟨⟨⟨⟨hbeta, hqpos⟩, hsLeE⟩, hxiOk⟩, hlogQOk⟩, hlogXiOk⟩, hlogSeOk⟩, hcostCheck⟩, htrees⟩
     rcases hbeta with ⟨hbeta50, hbetaMax⟩
     set p := cert.prec
     have hsResize : params.init.Xs.stddev = params.Xs.stddev := stddev_resize_eq hsDim
@@ -1096,9 +1099,16 @@ theorem verifyPrimalBDDCert_sound (params : LWEParameters) (targetBits : ℚ) (c
     have hinitHom : params.init.homogeneous = params.homogeneous := rfl
     have hinitN : params.init.n = params.n := rfl
     have hinitQ : params.init.q = params.q := rfl
-    by_cases hguard : (d : WithTop ℕ) > primalEffectiveM params - ((0 : ℕ) : WithTop ℕ) ∨ d < beta ∨ 0 ≥ params.init.n
+    simp only [Nat.sub_zero]
+    by_cases hguard : (d : WithTop ℕ) > primalEffectiveM params - ((0 : ℕ) : WithTop ℕ) ∨ d < beta ∨ d < params.init.n ∨ 0 ≥ params.init.n
     · simp only [hguard, ↓reduceIte]; exact le_top
-    · simp only [hguard, Bool.false_eq_true, ↓reduceIte, Nat.sub_zero, and_false]
+    · simp only [hguard, Bool.false_eq_true, ↓reduceIte, and_false]
+      push Not at hguard
+      have hdGeN : params.n ≤ d := by
+        have := hguard.2.2.1; simpa [hinitN] using this
+      have hdMinLeM : ¬ mv + params.n < max 40 params.n := by omega
+      simp only [hdMinLeM, ↓reduceIte, Bool.and_eq_true] at htrees
+      rcases htrees with ⟨hlowTree, hhighTree⟩
       set xi := xiFactor params.Xs params.Xe
       set r := simulateGSA d params.n params.q beta xi none
       have hrEq : ShapeModel.gsa.simulate d params.init.n params.init.q beta xi none true = r := rfl
@@ -1192,9 +1202,9 @@ theorem verifyPrimalBDDCert_sound (params : LWEParameters) (targetBits : ℚ) (c
                         (log p (xiFactorI p params.Xs params.Xe)) (log p (params.Xe.stddevI p))
                         bLo bHi dLo dHi = true →
                       ∀ b d', bLo ≤ b → b ≤ bHi → dLo ≤ d' → d' ≤ dHi →
-                        b ≤ d' → ∀ e, 40 ≤ e → e < 49 → b ≤ e →
+                        b ≤ d' → params.n ≤ d' → ∀ e, 40 ≤ e → e < 49 → b ≤ e →
                           ¬ svpDimSuccess (simulateGSA d' params.n params.q b xi none) e params.init.Xe params.init.homogeneous := by
-                    intro bLo bHi dLo dHi _ _ hchk b d' hb1 hb2 hd1 hd2 hbd' e he40 he49 hbe
+                    intro bLo bHi dLo dHi _ _ hchk b d' hb1 hb2 hd1 hd2 hbd' hnd' e he40 he49 hbe
                     unfold checkBDDLeafLow at hchk
                     have hall := List.all_eq_true.mp hchk
                     have hmem : (e - 40) ∈ List.range 9 := by simp only [List.mem_range]; omega
@@ -1212,18 +1222,18 @@ theorem verifyPrimalBDDCert_sound (params : LWEParameters) (targetBits : ℚ) (c
                     · simp only [hbad, ↓reduceIte]; exact id
                     · simp only [hbad, ↓reduceIte]
                       push Not at hbad
-                      have hb1false : (decide (dHi < bLo) || decide (e < bLo) ||
+                      have hb1false : (decide (dHi < bLo) || decide (dHi < params.n) || decide (e < bLo) ||
                           decide ((if params.homogeneous then dHi else dHi + 1) < e)) = false := by
                         simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not]
                         cases hhom : params.homogeneous <;> (simp only [hhom, Bool.false_eq_true, ↓reduceIte] at hbad ⊢; omega)
                       simp only [hb1false, Bool.false_eq_true, ↓reduceIte] at hsingle
-                      by_cases hbad2 : bLo < 40 ∨ dLo < 40 ∨ e = 0 ∨ e ≥ 49
-                      · have htrue : (decide (bLo < 40) || decide (dLo < 40) || (e == 0) || decide (e ≥ 49)) = true := by
-                          rcases hbad2 with h | h | h | h <;> simp [h]
+                      by_cases hbad2 : bLo < 40 ∨ dLo < 40 ∨ dLo < params.n ∨ e = 0 ∨ e ≥ 49
+                      · have htrue : (decide (bLo < 40) || decide (dLo < 40) || decide (dLo < params.n) || (e == 0) || decide (e ≥ 49)) = true := by
+                          rcases hbad2 with h | h | h | h | h <;> simp [h]
                         simp [htrue] at hsingle
                       · push Not at hbad2
-                        have hb2false : (decide (bLo < 40) || decide (dLo < 40) || (e == 0) || decide (e ≥ 49)) = false := by
-                          simp [Nat.not_lt.mpr hbad2.1, Nat.not_lt.mpr hbad2.2.1, hbad2.2.2.1, Nat.not_le.mpr hbad2.2.2.2]
+                        have hb2false : (decide (bLo < 40) || decide (dLo < 40) || decide (dLo < params.n) || (e == 0) || decide (e ≥ 49)) = false := by
+                          simp [Nat.not_lt.mpr hbad2.1, Nat.not_lt.mpr hbad2.2.1, Nat.not_lt.mpr hbad2.2.2.1, hbad2.2.2.2.1, Nat.not_le.mpr hbad2.2.2.2.2]
                         simp only [hb2false, Bool.false_eq_true, ↓reduceIte] at hsingle
                         have ⟨h123, hlt⟩ := Bool.and_eq_true _ _ |>.mp hsingle
                         have ⟨h12, hlhsArgOk⟩ := Bool.and_eq_true _ _ |>.mp h123
@@ -1241,6 +1251,9 @@ theorem verifyPrimalBDDCert_sound (params : LWEParameters) (targetBits : ℚ) (c
                             add p (mul p (natRangeI (dLo - params.n) (dHi - params.n)) (log p (ofNat params.q)))
                               (mul p (ofNat params.n) (log p (xiFactorI p params.Xs params.Xe))) := by
                           unfold logVolNat
+                          have hd'Sub : ((d' : ℝ) - (params.n : ℝ)) = ((d' - params.n : ℕ) : ℝ) := by
+                            rw [Nat.cast_sub (by omega)]
+                          rw [hd'Sub]
                           exact add_mem p
                             (mul_mem p (natRangeI_mem (Nat.sub_le_sub_right hd1 params.n)
                               (Nat.sub_le_sub_right hd2 params.n)) hlogQMem)
@@ -1278,8 +1291,8 @@ theorem verifyPrimalBDDCert_sound (params : LWEParameters) (targetBits : ℚ) (c
                         have hlogLe := Real.log_le_log hsePos hle
                         rw [Real.log_exp] at hlogLe
                         linarith
-                  exact cert.lowCover.verify_sound hlowSound 40 48 40 (mv + params.n)
-                    hlowTree beta d hbeta40 (by omega) (by omega) hdm hbd eta (by omega) h49 he1
+                  exact cert.lowCover.verify_sound hlowSound 40 48 (max 40 params.n) (mv + params.n)
+                    hlowTree beta d hbeta40 (by omega) (by omega) hdm hbd hdGeN eta (by omega) h49 he1
                 · have hhighSound : ∀ bLo bHi dLo dHi eLo eHi,
                       bLo ≤ bHi → dLo ≤ dHi → eLo ≤ eHi →
                       checkBDDLeafHigh params.n params.homogeneous p
@@ -1287,9 +1300,9 @@ theorem verifyPrimalBDDCert_sound (params : LWEParameters) (targetBits : ℚ) (c
                         (log p (xiFactorI p params.Xs params.Xe)) (log p (params.Xe.stddevI p))
                         bLo bHi dLo dHi eLo eHi = true →
                       ∀ b d' e, bLo ≤ b → b ≤ bHi → dLo ≤ d' → d' ≤ dHi → eLo ≤ e → e ≤ eHi →
-                        b ≤ d' → b ≤ e →
+                        b ≤ d' → params.n ≤ d' → b ≤ e →
                           ¬ svpDimSuccess (simulateGSA d' params.n params.q b xi none) e params.init.Xe params.init.homogeneous := by
-                    intro bLo bHi dLo dHi eLo eHi _ _ _ hchk b d' e hb1 hb2 hd1 hd2 he1' he2' hbd' hbe'
+                    intro bLo bHi dLo dHi eLo eHi _ _ _ hchk b d' e hb1 hb2 hd1 hd2 he1' he2' hbd' hnd' hbe'
                     unfold checkBDDLeafHigh at hchk
                     unfold svpDimSuccess
                     dsimp only
@@ -1301,18 +1314,18 @@ theorem verifyPrimalBDDCert_sound (params : LWEParameters) (targetBits : ℚ) (c
                     · simp only [hbad, ↓reduceIte]; exact id
                     · simp only [hbad, ↓reduceIte]
                       push Not at hbad
-                      have hb1false : (decide (dHi < bLo) || decide (eHi < bLo) ||
+                      have hb1false : (decide (dHi < bLo) || decide (dHi < params.n) || decide (eHi < bLo) ||
                           decide ((if params.homogeneous then dHi else dHi + 1) < eLo)) = false := by
                         simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not]
                         cases hhom : params.homogeneous <;> (simp only [hhom, Bool.false_eq_true, ↓reduceIte] at hbad ⊢; omega)
                       simp only [hb1false, Bool.false_eq_true, ↓reduceIte] at hchk
-                      by_cases hbad2 : bLo < 40 ∨ dLo < 40 ∨ eLo < 49
-                      · have htrue : (decide (bLo < 40) || decide (dLo < 40) || decide (eLo < 49)) = true := by
-                          rcases hbad2 with h | h | h <;> simp [h]
+                      by_cases hbad2 : bLo < 40 ∨ dLo < 40 ∨ dLo < params.n ∨ eLo < 49
+                      · have htrue : (decide (bLo < 40) || decide (dLo < 40) || decide (dLo < params.n) || decide (eLo < 49)) = true := by
+                          rcases hbad2 with h | h | h | h <;> simp [h]
                         simp [htrue] at hchk
                       · push Not at hbad2
-                        have hb2false : (decide (bLo < 40) || decide (dLo < 40) || decide (eLo < 49)) = false := by
-                          simp [Nat.not_lt.mpr hbad2.1, Nat.not_lt.mpr hbad2.2.1, Nat.not_lt.mpr hbad2.2.2]
+                        have hb2false : (decide (bLo < 40) || decide (dLo < 40) || decide (dLo < params.n) || decide (eLo < 49)) = false := by
+                          simp [Nat.not_lt.mpr hbad2.1, Nat.not_lt.mpr hbad2.2.1, Nat.not_lt.mpr hbad2.2.2.1, Nat.not_lt.mpr hbad2.2.2.2]
                         simp only [hb2false, Bool.false_eq_true, ↓reduceIte] at hchk
                         have ⟨h1234, hlt⟩ := Bool.and_eq_true _ _ |>.mp hchk
                         have ⟨h123, hlhsArgOk⟩ := Bool.and_eq_true _ _ |>.mp h1234
@@ -1339,6 +1352,9 @@ theorem verifyPrimalBDDCert_sound (params : LWEParameters) (targetBits : ℚ) (c
                             add p (mul p (natRangeI (dLo - params.n) (dHi - params.n)) (log p (ofNat params.q)))
                               (mul p (ofNat params.n) (log p (xiFactorI p params.Xs params.Xe))) := by
                           unfold logVolNat
+                          have hd'Sub : ((d' : ℝ) - (params.n : ℝ)) = ((d' - params.n : ℕ) : ℝ) := by
+                            rw [Nat.cast_sub (by omega)]
+                          rw [hd'Sub]
                           exact add_mem p
                             (mul_mem p (natRangeI_mem (Nat.sub_le_sub_right hd1 params.n)
                               (Nat.sub_le_sub_right hd2 params.n)) hlogQMem)
@@ -1375,9 +1391,9 @@ theorem verifyPrimalBDDCert_sound (params : LWEParameters) (targetBits : ℚ) (c
                         have hlogLe := Real.log_le_log hargPos hle
                         rw [Real.log_exp] at hlogLe
                         linarith
-                  exact cert.boxCover.verify_sound hhighSound 40 (cert.betaThresh - 1) 40 (mv + params.n)
+                  exact cert.boxCover.verify_sound hhighSound 40 (cert.betaThresh - 1) (max 40 params.n) (mv + params.n)
                     49 (cert.betaThresh - 1) hhighTree beta d eta hbeta40 (by omega) (by omega) hdm
-                    (by omega) (by omega) hbd he1
+                    (by omega) (by omega) hbd hdGeN he1
               have hsvpGe := svpDimension_ge_of_not_success_lt (by omega : beta < cert.betaThresh) hfailAll
               rw [hrLen] at hsvpGe
               change min (min ((if params.homogeneous then d else d + 1) + 1) maxBetaGlobal) cert.betaThresh ≤ svpDim at hsvpGe
@@ -1441,12 +1457,13 @@ def synthPrimalBDDCert (params : LWEParameters) (targetBits : ℚ) (costModel : 
       let logQ := log prec (ofNat params.q)
       let logXi := log prec xiI
       let logSe := log prec eI
+      let dMin := max 40 params.n
       match synthTree2D
         (checkBDDLeafLow params.n params.homogeneous prec eI logQ logXi logSe)
-        40 48 40 mMax 24,
+        40 48 dMin mMax 24,
         synthTree3D
         (checkBDDLeafHigh params.n params.homogeneous prec eI logQ logXi logSe)
-        40 (bThresh - 1) 40 mMax 49 (bThresh - 1) 34 with
+        40 (bThresh - 1) dMin mMax 49 (bThresh - 1) 34 with
       | some lowT, some highT => some ⟨bThresh, prec, highT, lowT⟩
       | _, _ => none
 

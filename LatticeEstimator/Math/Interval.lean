@@ -569,17 +569,16 @@ lemma logRatioPos_mem (p : ℕ) {t : ℝ} {T : Interval} (ht : t ∈ᵢ T)
 def ln2Interval : Interval :=
   ⟨⟨12786308645202655659, -64⟩, ⟨12786308645202655660, -64⟩⟩
 
-set_option maxRecDepth 4096 in
 lemma mem_ln2Interval : Real.log 2 ∈ᵢ ln2Interval := by
   have h2 : (2 : ℝ) = (1 + (1 : ℝ) / 3) / (1 - (1 : ℝ) / 3) := by norm_num
   have hrat : ((1 : ℝ) / 3) ∈ᵢ ofRat 76 1 3 := by
     simpa using mem_ofRat 76 1 (den := 3) (by omega)
   have hcomp : Real.log 2 ∈ᵢ logRatioPos 76 (ofRat 76 1 3) 24 := by
     rw [h2]
-    exact logRatioPos_mem 76 hrat (by norm_num) (by norm_num) 24 (by decide)
+    exact logRatioPos_mem 76 hrat (by norm_num) (by norm_num) 24 (by decide +kernel)
   exact mem_mono hcomp
-    (Dyadic.leBool_sound (by decide))
-    (Dyadic.leBool_sound (by decide))
+    (Dyadic.leBool_sound (by decide +kernel))
+    (Dyadic.leBool_sound (by decide +kernel))
 
 lemma ln2Interval_lo_pos : 0 < ln2Interval.lo.mant := by decide
 
@@ -925,11 +924,10 @@ lemma exp_mem (p : ℕ) {x : ℝ} {I : Interval} (hx : x ∈ᵢ I) (hok : expOk 
 def eulerEInterval : Interval :=
   ⟨⟨50143449209799256682, -64⟩, ⟨50143449209799256683, -64⟩⟩
 
-set_option maxRecDepth 4096 in
 lemma mem_eulerEInterval : Real.exp 1 ∈ᵢ eulerEInterval :=
   mem_mono (expSmall_mem 76 mem_one (by norm_num) (by omega : 0 < 23))
-    (Dyadic.leBool_sound (by decide))
-    (Dyadic.leBool_sound (by decide))
+    (Dyadic.leBool_sound (by decide +kernel))
+    (Dyadic.leBool_sound (by decide +kernel))
 
 /-- Certified `2 ^ x` for real `x` via `exp (x * log 2)`. -/
 def pow2Real (p : ℕ) (I : Interval) : Interval :=

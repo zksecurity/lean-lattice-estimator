@@ -268,12 +268,11 @@ lemma deltaNatI_mem (p : ℕ) (beta : ℕ) (hok : deltaNatIOk p beta = true) :
   · simpa using mem_ofRat p (deltaSmallNum beta) (den := 100000) (by omega)
   · exact deltaChenI_mem p (mem_ofNat beta) hok
 
-set_option maxRecDepth 4096 in
 /-- `delta 41 < delta 40`, establishing antitone monotonicity of `delta` on ALL `ℕ ≥ 40`! -/
 lemma delta_41_le_delta_40 : delta 41 ≤ delta 40 := by
-  have h41 : delta 41 ∈ᵢ deltaNatI 48 41 := deltaNatI_mem 48 41 (by decide)
-  have h40 : delta 40 ∈ᵢ deltaNatI 48 40 := deltaNatI_mem 48 40 (by decide)
-  exact leInterval_sound h41 h40 (by decide)
+  have h41 : delta 41 ∈ᵢ deltaNatI 48 41 := deltaNatI_mem 48 41 (by decide +kernel)
+  have h40 : delta 40 ∈ᵢ deltaNatI 48 40 := deltaNatI_mem 48 40 (by decide +kernel)
+  exact leInterval_sound h41 h40 (by decide +kernel)
 
 /-- Antitone monotonicity of integer `delta : ℕ → ℝ` for all `40 ≤ β₁ ≤ β₂`. -/
 lemma delta_antitone {b1 b2 : ℕ} (h40 : 40 ≤ b1) (hle : b1 ≤ b2) :

@@ -87,7 +87,7 @@ noncomputable def usvpCostGSAAt (params : LWEParameters) (beta d : ℕ)
   let p := params.normalize
   let xi := xiFactor p.Xs p.Xe
   let tau : Option ℝ := if p.homogeneous then none else some p.Xe.stddev
-  if d < beta then ⊤
+  if d < beta ∨ d < p.n then ⊤
   else if usvpGsaPredicate p beta d tau xi then
     (costModel.cost (beta : ℝ) d : ℝ)
   else ⊤
@@ -99,7 +99,7 @@ noncomputable def usvpCostSimulatorAt (params : LWEParameters) (beta d : ℕ)
   let p := params.normalize
   let xi := xiFactor p.Xs p.Xe
   let tau : Option ℝ := if p.homogeneous then none else some p.Xe.stddev
-  if d < beta then ⊤
+  if d < beta ∨ d < p.n then ⊤
   else
     let r := shapeModel.simulate d p.n p.q beta xi tau false
     let lhs : ℝ := match tau with
@@ -181,7 +181,7 @@ noncomputable def hybridCostAt (params : LWEParameters) (beta zeta hw d : ℕ)
     (costModel : CostModel := defaultCostModel) : WithTop ℝ :=
   let p := params.normalize
   let m := primalEffectiveM params
-  if (d : WithTop ℕ) > m - zeta ∨ d < beta ∨ zeta ≥ p.n then ⊤
+  if (d : WithTop ℕ) > m - zeta ∨ d < beta ∨ d < p.n - zeta ∨ zeta ≥ p.n then ⊤
   else
     let xi := xiFactor p.Xs p.Xe
     let r := shapeModel.simulate d (p.n - zeta) p.q beta xi none true

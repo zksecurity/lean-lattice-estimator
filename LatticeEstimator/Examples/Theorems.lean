@@ -67,8 +67,8 @@ private def kyber512DualCert : DualCert :=
 private def kyber1024DualCert : DualCert :=
   { betaThresh := 842, prec := 24, betaCover := .split 440 (.split 240 (.leaf) (.leaf)) (.split 641 (.leaf) (.split 741 (.leaf) (.split 791 (.leaf) (.leaf)))) }
 
-private def kyber512GBCert : AroraGBCert :=
-  { d0 := 10, tMin := 2, prec := 20 }
+private def kyber512GBGuessCert : AroraGBGuessCert :=
+  { zetaMax := 46, d0 := 10, tMin := 2, prec := 20 }
 
 private def ntru509USVPCert : PrimalUSVPCert1D :=
   { betaThresh := 354, prec := 20, betaCover := .split 196 (.split 118 (.leaf) (.leaf)) (.split 275 (.leaf) (.split 314 (.leaf) (.split 334 (.leaf) (.leaf)))) }
@@ -137,7 +137,8 @@ theorem kyber1024_primal_usvp_256 :
     (NoiseDistribution.stddevI_mem 20 Kyber1024.Xe rfl)
     (by decide +kernel)
 
-/-- **FrodoKEM-640** (unbounded samples `m = none`) meets Primal uSVP security `≥ 128` bits under GSA and `RC.MATZOV` (4 leaves). -/
+/-- **FrodoKEM-640** (`m = 640 + 16`) meets Primal uSVP security `≥ 128` bits under GSA and `RC.MATZOV`
+    (proved for all lattice dimensions `d` via 1D AM–GM in 4 leaves). -/
 theorem frodo640_primal_usvp_128 :
     LWEPrimal.primalUSVPMeetsThreshold Frodo640 (128 : ℝ) := by
   exact verifyPrimalUSVPCert1D_sound Frodo640 128 defaultCostModel frodo640USVPCert
@@ -164,11 +165,12 @@ theorem kyber1024_dual_256 :
     (NoiseDistribution.stddevI_mem 24 Kyber1024.Xe rfl)
     (by decide +kernel)
 
-/-- **Kyber-512 / ML-KEM-512** meets Arora–GB Gröbner-basis security `≥ 128` bits
-    (both bounded and Gaussian-like branches over all thresholds `t ∈ [⌈σ_e⌉, n)`). -/
+/-- **Kyber-512 / ML-KEM-512** meets full `guess_composition(arora_gb)` Gröbner-basis security `≥ 128` bits
+    (over ALL `ζ < 512` guessed secret coordinates, both bounded and Gaussian-like branches,
+    and all thresholds `t ∈ [⌈σ_e⌉, 512 - ζ)`). -/
 theorem kyber512_arora_gb_128 :
-    LWEGB.aroraGBMeetsThreshold Kyber512 (128 : ℝ) := by
-  exact verifyAroraGBCert_sound Kyber512 128 kyber512GBCert
+    LWEGB.aroraGBGuessMeetsThreshold Kyber512 (128 : ℝ) := by
+  exact verifyAroraGBGuessCert_sound Kyber512 128 kyber512GBGuessCert
     (Or.inl rfl) (Or.inl rfl)
     (NoiseDistribution.stddevI_mem 20 Kyber512.Xs rfl)
     (NoiseDistribution.stddevI_mem 20 Kyber512.Xe rfl)
@@ -184,13 +186,13 @@ theorem ntru_hps2048509_usvp_120 :
     (NoiseDistribution.stddevI_mem 20 NTRUHPS2048509Enc.init.Xe rfl)
     (by decide +kernel)
 
-/-- **NTRU-HPS-2048-509** is unconditionally immune to NTRU Dense Sublattice Discovery (DSD)
-    at any target level `λ` (here `128` bits) because `σ_s ≠ σ_e`. -/
-theorem ntru_hps2048509_dsd_128 :
-    NTRUPrimal.ntruDSDMeetsThreshold NTRUHPS2048509Enc (128 : ℝ) := by
-  exact verifyNTRUDSDCert_sound NTRUHPS2048509Enc (128 : ℝ) 20
-    (NoiseDistribution.stddevI_mem 20 NTRUHPS2048509Enc.Xs rfl)
-    (NoiseDistribution.stddevI_mem 20 NTRUHPS2048509Enc.Xe rfl)
+/-- **NTRU-HPS-2048-509** is out of domain for NTRU Dense Sublattice Discovery (`primalDSDCost = none`),
+    matching upstream `NotImplementedError` because `p.init.Xs.stddev ≠ p.init.Xe.stddev`. -/
+theorem ntru_hps2048509_dsd_not_applicable :
+    NTRUPrimal.ntruDSDNotApplicable NTRUHPS2048509Enc := by
+  exact verifyNTRUDSDNotApplicable_sound NTRUHPS2048509Enc 20
+    (NoiseDistribution.stddevI_mem 20 NTRUHPS2048509Enc.init.Xs rfl)
+    (NoiseDistribution.stddevI_mem 20 NTRUHPS2048509Enc.init.Xe rfl)
     (by decide +kernel)
 
 /-- **NTRU-HRSS-701** meets NTRU Primal uSVP security `≥ 128` bits under GSA and `RC.MATZOV` (4 leaves). -/

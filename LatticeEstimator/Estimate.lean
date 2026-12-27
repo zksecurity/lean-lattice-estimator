@@ -48,9 +48,11 @@ def fullMeetsThreshold (params : SISParameters) (targetBits : ℝ)
   | .infinity =>
     SISLattice.infinityMeetsThreshold params targetBits shapeModel costModel
 
-/-- Rough SIS security threshold (using `RC.ADPS16` and `GSA`). -/
+/-- Rough SIS security threshold (using `RC.ADPS16`, `LGSA` for infinity norm as in `sis.py:55`). -/
 def roughMeetsThreshold (params : SISParameters) (targetBits : ℝ) : Prop :=
-  fullMeetsThreshold params targetBits .gsa .adps16
+  match params.norm with
+  | .euclidean => fullMeetsThreshold params targetBits .gsa .adps16
+  | .infinity => fullMeetsThreshold params targetBits .lgsa .adps16
 
 end SIS
 
@@ -80,7 +82,7 @@ def fullMeetsThreshold (params : LWEParameters) (targetBits : ℝ)
   LWEDual.dualMeetsThreshold params targetBits costModel ∧
   LWEDual.dualHybridMeetsThreshold params targetBits costModel ∧
   LWEBKW.codedBKWMeetsThreshold params targetBits ∧
-  LWEGB.aroraGBMeetsThreshold params targetBits
+  LWEGB.aroraGBGuessMeetsThreshold params targetBits
 
 /-- Rough LWE security threshold (`LWE.estimate.rough`: `usvp` + `dual_hybrid` under `ADPS16`). -/
 def roughMeetsThreshold (params : LWEParameters) (targetBits : ℝ) : Prop :=
@@ -103,15 +105,17 @@ def fullMeetsThreshold (params : NTRUParameters) (targetBits : ℝ)
     (shapeModel : ShapeModel := defaultShapeModel)
     (costModel : CostModel := defaultCostModel) : Prop :=
   NTRUPrimal.ntruUSVPMeetsThreshold params targetBits shapeModel costModel ∧
-  NTRUPrimal.ntruDSDMeetsThreshold params targetBits shapeModel costModel ∧
+  (params.init.Xs.stddev = params.init.Xe.stddev →
+    NTRUPrimal.ntruDSDMeetsThreshold params targetBits shapeModel costModel) ∧
   NTRUPrimal.ntruBDDMeetsThreshold params targetBits shapeModel costModel ∧
   NTRUPrimal.ntruHybridMeetsThreshold params targetBits shapeModel costModel ∧
   NTRUPrimal.ntruMITMHybridMeetsThreshold params targetBits shapeModel costModel
 
-/-- Rough NTRU security threshold (`NTRU.estimate.rough`: `usvp` + `dsd` under `ADPS16`). -/
+/-- Rough NTRU security threshold (`NTRU.estimate.rough`: `usvp` + `dsd` under `ZGSA` and `ADPS16`). -/
 def roughMeetsThreshold (params : NTRUParameters) (targetBits : ℝ) : Prop :=
-  NTRUPrimal.ntruUSVPMeetsThreshold params targetBits .gsa .adps16 ∧
-  NTRUPrimal.ntruDSDMeetsThreshold params targetBits .gsa .adps16
+  NTRUPrimal.ntruUSVPMeetsThreshold params targetBits .zgsa .adps16 ∧
+  (params.init.Xs.stddev = params.init.Xe.stddev →
+    NTRUPrimal.ntruDSDMeetsThreshold params targetBits .zgsa .adps16)
 
 end NTRU
 

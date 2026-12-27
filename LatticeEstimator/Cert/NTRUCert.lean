@@ -7,7 +7,7 @@ public import LatticeEstimator.Attacks.NTRUPrimal
 # Certified Security Threshold Provers for NTRU (`NTRUPrimal`)
 
 Witnessed-certificate kernel verifiers and exact Mathlib soundness proofs for NTRU:
-1. `verifyNTRUDSDCert` → `NTRUPrimal.ntruDSDMeetsThreshold` (when `Xs.stddev ≠ Xe.stddev`, e.g. NTRU-HPS)
+1. `verifyNTRUDSDNotApplicable` → `NTRUPrimal.ntruDSDNotApplicable` (when `p.init.Xs.stddev ≠ p.init.Xe.stddev`, e.g. NTRU-HPS)
 2. `verifyNTRUUSVPCert` → `NTRUPrimal.ntruUSVPMeetsThreshold` (delegating to `PrimalUSVPCert` on `p.normalize.toLWE`)
 3. `verifyNTRUBDDCert` → `NTRUPrimal.ntruBDDMeetsThreshold` (delegating to `PrimalBDDCert` on `p.normalize.toLWE`)
 
@@ -57,20 +57,21 @@ lemma ntruNormalizeWith_eq (prec : ℕ) (p : NTRUParameters)
       exact hnotR (ltInterval_sound heMem hsMem h')
     simp [hnotB, hnotR]
 
-/-- Kernel verifier proving `NTRUPrimal.ntruDSDMeetsThreshold` via `Xs.stddev ≠ Xe.stddev`
-    (covers NTRU-HPS 2048509, 2048677, 4096821 for ANY target security level `λ`!). -/
-def verifyNTRUDSDCert (p : NTRUParameters) (prec : ℕ := 32) : Bool :=
-  ltInterval (p.Xs.stddevI prec) (p.Xe.stddevI prec) ||
-  ltInterval (p.Xe.stddevI prec) (p.Xs.stddevI prec)
+/-- Kernel verifier proving `NTRUPrimal.ntruDSDNotApplicable` (`primalDSDCost = none`) via
+    `p.init.Xs.stddev ≠ p.init.Xe.stddev` (matching upstream `NotImplementedError` on NTRU-HPS). -/
+def verifyNTRUDSDNotApplicable (p : NTRUParameters) (prec : ℕ := 32) : Bool :=
+  let pi := p.init
+  ltInterval (pi.Xs.stddevI prec) (pi.Xe.stddevI prec) ||
+  ltInterval (pi.Xe.stddevI prec) (pi.Xs.stddevI prec)
 
-theorem verifyNTRUDSDCert_sound (p : NTRUParameters) (targetBits : ℝ) (prec : ℕ)
+theorem verifyNTRUDSDNotApplicable_sound (p : NTRUParameters) (prec : ℕ)
     {shapeModel : ShapeModel} {costModel : CostModel}
-    (hsMem : p.Xs.stddev ∈ᵢ p.Xs.stddevI prec)
-    (heMem : p.Xe.stddev ∈ᵢ p.Xe.stddevI prec)
-    (hv : verifyNTRUDSDCert p prec = true) :
-    ntruDSDMeetsThreshold p targetBits shapeModel costModel := by
-  unfold verifyNTRUDSDCert at hv
-  apply ntruDSDMeetsThreshold_of_ne_stddev
+    (hsMem : p.init.Xs.stddev ∈ᵢ p.init.Xs.stddevI prec)
+    (heMem : p.init.Xe.stddev ∈ᵢ p.init.Xe.stddevI prec)
+    (hv : verifyNTRUDSDNotApplicable p prec = true) :
+    ntruDSDNotApplicable p shapeModel costModel := by
+  unfold verifyNTRUDSDNotApplicable at hv
+  apply ntruDSDNotApplicable_of_ne_stddev
   rcases Bool.or_eq_true _ _ |>.mp hv with h1 | h2
   · exact ne_of_lt (ltInterval_sound hsMem heMem h1)
   · exact ne_of_gt (ltInterval_sound heMem hsMem h2)

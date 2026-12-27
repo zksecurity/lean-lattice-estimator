@@ -9,8 +9,7 @@ public import LatticeEstimator.Estimate
 Provides witnessed-certificate verifiers and soundness proofs for:
 - `SISLattice.euclideanMeetsThreshold` (`EuclideanCert`, via `CertTree1D` + `delta_antitone` + `cost_ge_of_beta_ge`)
 - `SISLargeNorm.largeNormMeetsThreshold` (trivial when `B ≤ q`, checked via `LengthBound.toInterval`)
-- `SISLattice.infinityMeetsThreshold` (`InfinityCert`, via `CertTree2D` over `(ζ, β)` + `erfI` + `cost_ge_of_beta_ge`)
-- `SIS.fullMeetsThreshold` combining all attacks for Euclidean and Infinity norms!
+- `SIS.fullMeetsThreshold` for Euclidean norm (infinity-norm `SISInfinityCert` is in `SISInfinityCert.lean`)
 
 All proofs use pure kernel `decide` (ZERO `native_decide`, ZERO `sorry`, ONLY standard axioms).
 -/

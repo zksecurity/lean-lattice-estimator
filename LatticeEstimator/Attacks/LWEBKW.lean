@@ -97,14 +97,18 @@ noncomputable def codedBKWCostAt (params : LWEParameters) (b t2In : ℕ)
           let i := j + 1
           ((p.n + 1 - i * b : ℕ) : ℝ) * (m - (i : ℝ) * halfTable))).foldl (· + ·) 0
       let C2a : ℝ :=
-        ((List.range t2).map (fun j =>
-          let i : ℕ := j + 1
-          4 * ((M : ℝ) + (i : ℝ) * halfTable) * (codedBKWN i sigmaSet b p.q : ℝ))).foldl (· + ·) 0
+        if ntest = 0 then 0
+        else
+          ((List.range t2).map (fun j =>
+            let i : ℕ := j + 1
+            4 * ((M : ℝ) + (i : ℝ) * halfTable) * (codedBKWN i sigmaSet b p.q : ℝ))).foldl (· + ·) 0
       let C2b : ℝ :=
-        ((List.range t2).map (fun j =>
-          let i := j + 1
-          let sumN := ((List.range i).map (fun k => codedBKWN (k + 1) sigmaSet b p.q)).foldl (· + ·) 0
-          ((ntop + ntest + sumN : ℕ) : ℝ) * ((M : ℝ) + ((i - 1 : ℕ) : ℝ) * halfTable))).foldl (· + ·) 0
+        if ntest = 0 then 0
+        else
+          ((List.range t2).map (fun j =>
+            let i := j + 1
+            let sumN := ((List.range i).map (fun k => codedBKWN (k + 1) sigmaSet b p.q)).foldl (· + ·) 0
+            ((ntop + ntest + sumN : ℕ) : ℝ) * ((M : ℝ) + ((i - 1 : ℕ) : ℝ) * halfTable))).foldl (· + ·) 0
       let C3 : ℝ := (M : ℝ) * (ntop : ℝ) * (2 * zeta + 1) ^ ntop
       let qEll1 : ℝ := (p.q : ℝ) ^ (ell + 1)
       let C4 : ℝ := 4 * (M : ℝ) * (ntest : ℝ) +

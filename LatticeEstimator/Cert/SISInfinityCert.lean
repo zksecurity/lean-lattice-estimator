@@ -210,7 +210,8 @@ lemma simulateGSA_getD_sis {d' n q beta i : ℕ} (hn : n ≤ d') (hi : i < d') :
     Option.map_some, Option.getD_some]
   rw [gsaCoord_eq_exp_two_gsaLogNorm]
   unfold gsaLogNorm logVolNat
-  have hsub : d' - (d' - n) = n := by omega
+  have hsub : ((d' : ℝ) - ((d' - n : ℕ) : ℝ)) = (n : ℝ) := by
+    rw [Nat.cast_sub hn]; ring
   simp only [hsub, Real.log_one, mul_zero, add_zero]
   congr 1; ring
 

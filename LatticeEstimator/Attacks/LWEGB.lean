@@ -453,7 +453,7 @@ noncomputable def aroraGBGaussianAt (params : LWEParameters) (t : ℕ)
     let dn := equationsForSecret p
     gbRop p.n ((d, mCan) :: dn) omega (2 * p.n)
 
-/-- Security threshold predicate for Arora–GB (`estimator/gb.py`):
+/-- Security threshold predicate for bare Arora–GB (`estimator/gb.py`, `ζ = 0`):
     both the bounded-noise branch (if `Xe.isBounded`) and EVERY threshold `t ∈ [⌈σ_e⌉, n)`
     of the Gaussian-like branch (if `Xe.isGaussianLike`) have `rop ≥ 2^λ`! -/
 def aroraGBMeetsThreshold (params : LWEParameters) (targetBits : ℝ)
@@ -464,6 +464,29 @@ def aroraGBMeetsThreshold (params : LWEParameters) (targetBits : ℝ)
   (p.Xe.isGaussianLike = true →
     ∀ t : ℕ, (⌈p.Xe.stddev⌉.toNat) ≤ t → t < p.n →
       (((2 : ℝ) ^ targetBits : ℝ) : WithTop ℝ) ≤ aroraGBGaussianAt p t successProb omega)
+
+/-- Security threshold predicate for `guess_composition(arora_gb)` (`estimator/lwe.py:133`)
+    on dense bounded secrets: for EVERY `ζ < p.n` guessed coordinates, guessing cost `base^ζ`
+    times the `(n - ζ)`-dimensional Arora–GB cost is `≥ 2^λ`! -/
+def aroraGBGuessMeetsThreshold (params : LWEParameters) (targetBits : ℝ)
+    (successProb : ℝ := 99 / 100) (omega : ℝ := 2) : Prop :=
+  let p := params.normalize
+  match p.Xs.bounds with
+  | none => aroraGBMeetsThreshold params targetBits successProb omega
+  | some (sa, sb) =>
+    let base : ℕ := Int.toNat (sb - sa + 1)
+    ∀ zeta : ℕ, zeta < p.n →
+      let pSub : LWEParameters := { p with n := p.n - zeta, Xs := p.Xs.resize (p.n - zeta) }
+      let guessCost : ℝ := (base : ℝ) ^ zeta
+      (pSub.Xe.isBounded = true →
+        match aroraGBBoundedRop pSub omega with
+        | ⊤ => True
+        | some r => (2 : ℝ) ^ targetBits ≤ guessCost * r) ∧
+      (pSub.Xe.isGaussianLike = true →
+        ∀ t : ℕ, (⌈pSub.Xe.stddev⌉.toNat) ≤ t → t < pSub.n →
+          match aroraGBGaussianAt pSub t successProb omega with
+          | ⊤ => True
+          | some r => (2 : ℝ) ^ targetBits ≤ guessCost * r)
 
 end LWEGB
 end Attacks

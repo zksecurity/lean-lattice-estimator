@@ -133,26 +133,22 @@ def isGaussianLike : NoiseDistribution → Bool
   | .centeredBinomial _ _ => true
   | _ => false
 
-/-- Finite coefficient bounds `(a, b)` when bounded, or `none` when unbounded (`(-∞, +∞)`). -/
+/-- Finite coefficient bounds `(a, b)` when bounded, or `none` when unbounded (`(-∞, +∞)`).
+    Matches `estimator/nd.py`: `DiscreteGaussian` / `DiscreteGaussianAlpha` remain unbounded
+    even after `resize`. -/
 noncomputable def bounds : NoiseDistribution → Option (ℤ × ℤ)
-  | d@(.discreteGaussian _ _ (some n)) =>
-    let bVal : ℤ := ⌈Real.logb 2 (n : ℝ) * d.stddev⌉
-    some (-bVal, bVal)
-  | .discreteGaussian _ _ none => none
-  | d@(.discreteGaussianAlpha _ _ _ (some n)) =>
-    let bVal : ℤ := ⌈Real.logb 2 (n : ℝ) * d.stddev⌉
-    some (-bVal, bVal)
-  | .discreteGaussianAlpha _ _ _ none => none
+  | .discreteGaussian _ _ _ => none
+  | .discreteGaussianAlpha _ _ _ _ => none
   | .centeredBinomial η _ => some (-(η : ℤ), (η : ℤ))
   | .uniform a b _ => some (a, b)
   | .tUniform b _ => some (-(2 : ℤ) ^ b, (2 : ℤ) ^ b)
   | .sparseTernary p m _ => some (if m = 0 then 0 else -1, if p = 0 then 0 else 1)
   | .sparseBinomial η _ _ => some (-(η : ℤ), (η : ℤ))
 
-/-- Whether the distribution has finite bounds. -/
+/-- Whether the distribution has finite bounds (`nd.py:209-213`). -/
 def isBounded : NoiseDistribution → Bool
-  | .discreteGaussian _ _ none => false
-  | .discreteGaussianAlpha _ _ _ none => false
+  | .discreteGaussian _ _ _ => false
+  | .discreteGaussianAlpha _ _ _ _ => false
   | _ => true
 
 /-- Whether the distribution is sparse (`is_sparse` in `nd.py`). -/

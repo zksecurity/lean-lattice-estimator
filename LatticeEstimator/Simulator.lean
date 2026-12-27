@@ -39,17 +39,18 @@ def defaultShapeModel : ShapeModel := .gsa
 
 /-! ### 1. Geometric Series Assumption (`GSA`) -/
 
-/-- Natural-log volume of the lattice basis `(d, n, q, xi, tau)`. -/
+/-- Natural-log volume of the lattice basis `(d, n, q, xi, tau)` using signed real subtraction
+    (no truncating `Nat` subtraction, matching `estimator/simulator.py:111-113`). -/
 noncomputable def logVolNat (d n q : ℕ) (xi : ℝ := 1) (tau : Option ℝ := some 1) : ℝ :=
   match tau with
-  | none => ((d - n : ℕ) : ℝ) * Real.log (q : ℝ) + (n : ℝ) * Real.log xi
-  | some t => ((d - n - 1 : ℕ) : ℝ) * Real.log (q : ℝ) + (n : ℝ) * Real.log xi + Real.log t
+  | none => ((d : ℝ) - (n : ℝ)) * Real.log (q : ℝ) + (n : ℝ) * Real.log xi
+  | some t => ((d : ℝ) - (n : ℝ) - 1) * Real.log (q : ℝ) + (n : ℝ) * Real.log xi + Real.log t
 
 /-- Base-2 log volume of the lattice basis `(d, n, q, xi, tau)`. -/
 noncomputable def logVol2 (d n q : ℕ) (xi : ℝ := 1) (tau : Option ℝ := some 1) : ℝ :=
   match tau with
-  | none => ((d - n : ℕ) : ℝ) * Real.logb 2 (q : ℝ) + (n : ℝ) * Real.logb 2 xi
-  | some t => ((d - n - 1 : ℕ) : ℝ) * Real.logb 2 (q : ℝ) + (n : ℝ) * Real.logb 2 xi + Real.logb 2 t
+  | none => ((d : ℝ) - (n : ℝ)) * Real.logb 2 (q : ℝ) + (n : ℝ) * Real.logb 2 xi
+  | some t => ((d : ℝ) - (n : ℝ) - 1) * Real.logb 2 (q : ℝ) + (n : ℝ) * Real.logb 2 xi + Real.logb 2 t
 
 /-- Single coordinate `r[i]` (squared GSO norm) under GSA. -/
 noncomputable def gsaCoord (d n q beta : ℕ) (i : ℕ) (xi : ℝ := 1) (tau : Option ℝ := some 1) : ℝ :=
