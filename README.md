@@ -2,7 +2,7 @@
 
 It's the [Lattice Estimator](https://github.com/malb/lattice-estimator), but in Lean...
 
-A full Lean 4 + Mathlib port with **kernel-checked security threshold certificates** for post-quantum lattice schemes (SIS, LWE, and NTRU).
+Designed for auto research — a full Lean 4 + Mathlib port with **kernel-checked security threshold certificates** for post-quantum lattice schemes (SIS, LWE, and NTRU).
 
 Unlike approximate (`*.estimate.rough`) estimators, this library formalizes the **full** lattice estimator — all noise distributions, all 10 reduction cost models (default `RC.MATZOV`), all 5 basis shape simulators (`GSA`, `ZGSA`, `LGSA`, `CN11`, `CN11_NQ`), and every attack across SIS, LWE, and NTRU — and provides witnessed branch-and-bound interval certificates that prove concrete security thresholds $\ge 2^\lambda$ **over the entire attack parameter space** inside the Lean 4 kernel (`decide +kernel`, zero `sorry`, zero `native_decide`, only standard axioms `[propext, Classical.choice, Quot.sound]`).
 
