@@ -23,8 +23,8 @@ Instead of searching over thousands of attack parameters inside the Lean kernel,
 - **Infinity-Norm SIS (`SISInfinityCert`)**: Proves `δ(β) ≥ 1.001` for all `β ≤ 1754` so GSA GSO norms decrease by `≥ 1.004` per step, bounding `idxStart ≤ 1`, `d' - 2 ≤ idxEnd ≤ d' - 1`, and `vecLen ≥ √r₀ / δ²` without materializing 2000-element lists, then checks a 2D `CertTree2D` over `(β, ζ)` using direct `logDeltaRangeI` and single-endpoint `expDyadic`/`erfDyadic`/`logDyadic` (**18 / 27 / 17 leaves** for Dilithium-2 / 3 / 5).
 - **LWE Primal uSVP & BDD (`PrimalUSVPCert1D`, `PrimalUSVPCert`, `PrimalBDDCert`)**: Closed-form GSA suffix-sum identity `gsa_suffix_sum_logNorm` + AM–GM elimination of lattice dimension `d` (`PrimalUSVPCert1D`, working for both finite `m` and unbounded `m = none` like FrodoKEM-640 in **4–10 leaves**!), plus full 2D/3D `CertTree` provers with upper-envelope `logGHRangeUB` for BDD.
 - **LWE Dual (`DualCert`)**: AM–GM lower bound $d \log \delta + \frac{n}{d}\log c \ge 2\sqrt{n \log c \log \delta}$ eliminates `m'` and `d` completely, collapsing the proof to a 1D `CertTree1D` over `β` (**5–6 leaves** for Kyber-512 / 1024).
-- **LWE Arora–GB (`AroraGBCert`)**: Exact integer Hilbert series prefix `hilbertSeries n D d₀` + `hilbertSeries_cons_ge` + linear-regime monotonicity (`2d ≥ d₀`), certifying both bounded and Gaussian-like branches with a single integer `d₀` (`d₀ = 10` for Kyber-512 `≥ 128` bits).
-- **NTRU (`verifyNTRUUSVPCert1D`, `verifyNTRUUSVPCert`, `verifyNTRUBDDCert`, `verifyNTRUDSDCert`)**: Certified normalization `ntruNormalizeWith` + delegation to primal certificates (**4–6 leaves**), and interval separation `σ_s ≠ σ_e` for DSD immunity.
+- **LWE Arora–GB (`AroraGBCert`, `AroraGBGuessCert`)**: Exact integer Hilbert series prefix `hilbertSeries n D d₀` + `hilbertSeries_cons_ge` + linear-regime monotonicity (`2d ≥ d₀`), certifying both bare `arora_gb` and full `guess_composition(arora_gb)` over all `ζ < n` (`d₀ = 10, ζ_max = 46` for Kyber-512 `≥ 128` bits).
+- **NTRU (`verifyNTRUUSVPCert1D`, `verifyNTRUUSVPCert`, `verifyNTRUBDDCert`, `verifyNTRUDSDNotApplicable`)**: Certified normalization `ntruNormalizeWith` + delegation to primal certificates (**4–6 leaves**), and explicit interval separation `p.init.Xs.stddev ≠ p.init.Xe.stddev` matching upstream `NotImplementedError` for out-of-domain DSD.
 
 ## Kernel Verification Benchmarks
 
@@ -40,48 +40,52 @@ All 15 concrete theorems in [`LatticeEstimator/Examples/Theorems.lean`](LatticeE
 | `kyber512_primal_usvp_128` | Kyber-512 `primalUSVPMeetsThreshold` | `≥ 128` bits | 6 | `9.7s` |
 | `kyber768_primal_usvp_192` | Kyber-768 `primalUSVPMeetsThreshold` | `≥ 192` bits | 10 | `~15s` |
 | `kyber1024_primal_usvp_256` | Kyber-1024 `primalUSVPMeetsThreshold` | `≥ 256` bits | 9 | `~14s` |
-| `frodo640_primal_usvp_128` | FrodoKEM-640 (`m = none`) `primalUSVPMeetsThreshold` | `≥ 128` bits | 4 | `~7s` |
+| `frodo640_primal_usvp_128` | FrodoKEM-640 (`m = 656`) `primalUSVPMeetsThreshold` | `≥ 128` bits | 4 | `~7s` |
 | `kyber512_dual_128` | Kyber-512 `dualMeetsThreshold` | `≥ 128` bits | 5 | `16.2s` |
 | `kyber1024_dual_256` | Kyber-1024 `dualMeetsThreshold` | `≥ 256` bits | 6 | `17.5s` |
-| `kyber512_arora_gb_128` | Kyber-512 `aroraGBMeetsThreshold` | `≥ 128` bits | 1 (`d₀=10`) | `1.1s` |
+| `kyber512_arora_gb_128` | Kyber-512 `aroraGBGuessMeetsThreshold` (all `ζ < 512`) | `≥ 128` bits | `d₀=10, ζ<46` | `~2s` |
 | `ntru_hps2048509_usvp_120` | NTRU-HPS-2048-509 `ntruUSVPMeetsThreshold` | `≥ 120` bits | 6 | `9.7s` |
-| `ntru_hps2048509_dsd_128` | NTRU-HPS-2048-509 `ntruDSDMeetsThreshold` | `≥ 128` bits | 1 | `0.9s` |
+| `ntru_hps2048509_dsd_not_applicable` | NTRU-HPS-2048-509 `ntruDSDNotApplicable` (`σ_s ≠ σ_e`) | — | 1 | `0.9s` |
 | `ntru_hrss701_usvp_128` | NTRU-HRSS-701 `ntruUSVPMeetsThreshold` | `≥ 128` bits | 4 | `~7s` |
-| **Full `Examples.Theorems` module** | **All 15 theorems (129 total leaves)** | — | **129** | **`3m48.4s` (`4.66 GiB` peak RSS)** |
+| **Full `Examples.Theorems` module** | **All 15 theorems** | — | — | **`3m46.0s` (`4.66 GiB` peak RSS)** |
 
 ## Cross-Check Against `malb/lattice-estimator` (SageMath)
 
-Run the automated comparison script:
+Run the automated **122-case** differential test suite (covering all real NIST/literature schemes, all attacks including `coded_bkw`, `arora_gb`, `dual_hybrid`, `mitm_hybrid`, `large_norm`, and `ntru_dsd`, all 10 reduction cost models, all 5 basis shape simulators including direct GSO profile vectors, and extreme/boundary regimes):
 
 ```bash
+lake build lattice-estimator
 python3 scripts/crosscheck_sage.py --sage /path/to/sage --estimator /path/to/lattice-estimator
 ```
 
-Verified side-by-side results (`RC.MATZOV`, `GSA`, `ZGSA` for `large_norm` and `ntru_dsd`):
+**Result: `122 / 122 passed, 0 failed`** (representative highlights below; exact point formulas agree to `0.000` bits):
 
-| Scheme / Attack | Sage $\log_2(\text{rop})$ | Lean $\log_2(\text{rop})$ | $\Delta$ (bits) | Parameters |
+| Scheme / Attack | Sage $\log_2(\text{rop})$ | Lean $\log_2(\text{rop})$ | $\Delta$ (bits) | Notes |
 |---|---:|---:|---:|---|
-| `Falcon512_Unf / sis_l2` | 146.31 | 146.31 | 0.00 | `β=415, d=1024` |
-| `Falcon1024_Unf / sis_l2` | 298.21 | 298.21 | 0.00 | `β=956, d=2048` |
-| `LargeNormTest / sis_large_norm` | 41.98 | 41.98 | 0.00 | `β=40, d=512` |
-| `Dilithium2_MSIS_WkUnf / sis_linf` | 152.16 | 151.05 | 1.11 | `β=423, ζ=278` (Lean finds tighter `ζ`) |
-| `Dilithium3_MSIS_WkUnf / sis_linf` | 211.49 | 211.29 | 0.20 | `β=638, ζ=178` |
-| `Dilithium5_MSIS_WkUnf / sis_linf` | 288.21 | 287.58 | 0.63 | `β=909, ζ=250` |
-| `Kyber512 / primal_usvp` | 143.77 | 143.77 | 0.00 | `β=406, d=998` |
-| `Kyber768 / primal_usvp` | 204.91 | 204.91 | 0.00 | `β=624, d=1427` |
-| `Kyber1024 / primal_usvp` | 275.10 | 275.10 | 0.00 | `β=874, d=1867` |
-| `Frodo640 / primal_usvp` | 166.45 | 166.45 | 0.00 | `β=486, d=1285` |
-| `Kyber512 / primal_bdd` | 140.20 | 140.20 | 0.00 | `β=389, d=1005, η=422` |
-| `Frodo640 / primal_bdd` | 162.88 | 162.88 | 0.00 | `β=471, d=1296, η=501` |
-| `Kyber512 / dual` | 149.88 | 150.31 | 0.43 | `β=426, d=1024` |
-| `Kyber768 / dual` | 214.29 | 214.58 | 0.29 | `β=655, d=1493` |
-| `Kyber1024 / dual` | 288.53 | 288.53 | 0.00 | `β=918, d=1954` |
-| `Frodo640 / dual` | 173.03 | 173.46 | 0.43 | `β=508, d=1296` |
-| `Kyber512 / dual_hybrid` | 139.66 | 139.48 | 0.18 | `β=386, p=8, k_enum=16, k_fft=25` |
-| `Frodo640 / dual_hybrid (point)` | 164.00 | 164.00 | 0.00 | `β=474, p=12, k_enum=12, k_fft=25` |
-| `NTRUHPS2048509Enc / ntru_usvp` | 134.52 | 134.50 | 0.02 | `β=373, d=923` |
-| `NTRUHRSS701Enc / ntru_usvp` | 162.08 | 162.08 | 0.00 | `β=470, d=1317` |
-| `OverstretchedNTRU(113,512) / ntru_dsd` | 41.25 | 40.63 | 0.62 | `β=40, d=226` (`ZGSA`) |
+| `Falcon512_Unf / sis_l2` | 146.312 | 146.312 | 0.000 | `β=415, d=1024` |
+| `Falcon1024_Unf / sis_l2` | 298.210 | 298.211 | 0.001 | `β=956, d=2048` |
+| `LargeNorm(128,257,1000) / sis_large_norm` | 41.981 | 41.981 | 0.000 | `β=40, d=512` (`ZGSA`) |
+| `Dilithium2_WkUnf / sis_linf (pt 423,278)` | 151.048 | 151.048 | 0.000 | Exact point match; Lean opt beats Sage `ζ=0` by 1.11 bits |
+| `Dilithium5_WkUnf / sis_linf (pt 909,250)` | 287.576 | 287.576 | 0.000 | Exact point match; Lean opt beats Sage `ζ=0` by 0.63 bits |
+| `Kyber512 / primal_usvp` | 143.772 | 143.772 | 0.000 | `β=406, d=998` |
+| `Kyber768 / primal_usvp` | 204.912 | 204.911 | 0.001 | `β=624, d=1427` |
+| `Kyber1024 / primal_usvp` | 275.104 | 275.104 | 0.000 | `β=874, d=1867` |
+| `Frodo640 / primal_usvp` | 166.446 | 166.446 | 0.000 | `β=486, d=1285` |
+| `Kyber512 / primal_bdd` | 140.199 | 140.200 | 0.000 | `β=389, d=1005, η=422` |
+| `SparseTer(512,h=64) / mitm_hybrid` | 87.263 | 87.263 | 0.000 | `β=141, ζ=207` |
+| `Kyber512 / dual` | 149.884 | 149.884 | 0.000 | `β=424, d=1024` |
+| `Kyber1024 / dual` | 288.526 | 288.526 | 0.000 | `β=918, d=1954` |
+| `Kyber512 / dual_hybrid (MATZOV)` | 139.656 | 139.656 | 0.000 | `β=387, p=5, k_enum=0, k_fft=50` |
+| `Kyber768 / dual_hybrid (MATZOV)` | 196.366 | 196.366 | 0.000 | `β=589, p=4, k_enum=20, k_fft=60` |
+| `Frodo640 / dual_hybrid (MATZOV)` | 170.146 | 170.147 | 0.001 | `β=496, p=2, k_enum=10, k_fft=0` |
+| `Kyber512 / coded_bkw` | 178.760 | 178.760 | 0.000 | `b=14, t2=16, amp_k=23` |
+| `GB_Gauss3 / arora_gb` | 307.136 | 307.136 | 0.000 | `dreg=99` (`cost_Gaussian_like`) |
+| `NTRUHPS2048509 / ntru_usvp` | 134.520 | 134.505 | 0.015 | `β=373, d=923` |
+| `NTRUHRSS701 / ntru_usvp` | 162.078 | 162.078 | 0.000 | `β=470, d=1317` |
+| `Overstretched113 (matrix/circulant/fixed) / ntru_dsd` | 41.248 / 41.782 / 31.907 | 41.248 / 41.782 / 31.907 | 0.000 | Exact across all 3 NTRU geometries (`ZGSA` & `GSA`) |
+| **All 10 reduction cost models** | — | — | `≤ 0.001` | 25/25 exact across Kyber-512 & Falcon-512 |
+| **All 5 simulators (`GSA`/`ZGSA`/`LGSA`/`CN11`/`CN11_NQ`)** | — | — | `0.000` | 18/18 GSO norms + 4/4 `Kyber512` uSVP costs exact |
+| **Extremes (`q=2^60`, `q=17`, `β<40`, asym `σ_s>σ_e`, `m=none`)** | — | — | `0.000` | All boundary & normal-form regimes exact |
 
 ## Building
 
