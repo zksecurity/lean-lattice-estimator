@@ -1,0 +1,15 @@
+name = "lean_lattice_estimator"
+version = "0.1.0"
+defaultTargets = ["LatticeEstimator"]
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.37.0"
+
+[[lean_lib]]
+name = "LatticeEstimator"
+
+[[lean_exe]]
+name = "lattice-estimator"
+root = "Main"

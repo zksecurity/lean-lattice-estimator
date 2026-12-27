@@ -1,0 +1,8 @@
+.lake
+build
+*.olean
+*.oleap
+*.ilean
+*.c
+*.o
+.DS_Store
